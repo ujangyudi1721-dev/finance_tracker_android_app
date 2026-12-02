@@ -4,6 +4,7 @@ import 'package:flutter/material.dart';
 import 'pages/main_shell.dart';
 import 'services/household_service.dart';
 import 'services/auth_service.dart';
+import 'services/fcm_token_service.dart';
 
 /// Memeriksa apakah pengguna sudah memiliki rumah tangga.
 ///
@@ -36,6 +37,27 @@ class _HouseholdGateState extends State<HouseholdGate> {
 
     // Memeriksa rumah tangga ketika halaman pertama dibuka.
     _householdFuture = HouseholdService.getMyHousehold();
+
+    // Menyiapkan Firebase Cloud Messaging setelah login.
+    _initializeFcm();
+  }
+
+  /// Menginisialisasi Firebase Cloud Messaging.
+  ///
+  /// Token perangkat akan didaftarkan dan disimpan
+  /// ke Supabase melalui FcmTokenService.
+  Future<void> _initializeFcm() async {
+    try {
+      await FcmTokenService.initialize();
+
+      debugPrint(
+        'Inisialisasi Firebase Messaging berhasil.',
+      );
+    } catch (error) {
+      debugPrint(
+        'Gagal menginisialisasi Firebase Messaging: $error',
+      );
+    }
   }
 
   /// Mengeluarkan pengguna dari aplikasi.
@@ -48,6 +70,7 @@ class _HouseholdGateState extends State<HouseholdGate> {
     });
 
     try {
+      // Logout dari Supabase.
       await AuthService.signOut();
     } catch (error) {
       if (!mounted) return;
@@ -133,7 +156,9 @@ class _HouseholdGateState extends State<HouseholdGate> {
           ? const SizedBox(
               width: 20,
               height: 20,
-              child: CircularProgressIndicator(strokeWidth: 2),
+              child: CircularProgressIndicator(
+                strokeWidth: 2,
+              ),
             )
           : const Icon(Icons.logout),
     );

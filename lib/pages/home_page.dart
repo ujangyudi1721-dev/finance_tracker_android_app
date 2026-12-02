@@ -1,3 +1,4 @@
+
 import 'package:flutter/material.dart';
 import 'package:intl/intl.dart';
 
@@ -16,6 +17,7 @@ class HomePage extends StatefulWidget {
 
 class _HomePageState extends State<HomePage> {
   static const int _limit = 200;
+
   late Future<List<TransactionModel>> _future;
 
   final NumberFormat _money = NumberFormat.currency(
@@ -30,7 +32,7 @@ class _HomePageState extends State<HomePage> {
     _future = TransactionService.getTransactions(limit: _limit);
   }
 
-    /// Load the data again (pull down, or after a change).
+  /// Memuat ulang data transaksi.
   Future<void> _refresh() async {
     final next = TransactionService.getTransactions(limit: _limit);
 
@@ -41,11 +43,12 @@ class _HomePageState extends State<HomePage> {
     try {
       await next;
     } catch (_) {
-      // The error is shown by the FutureBuilder below.
+      // Error ditampilkan melalui FutureBuilder.
     }
   }
 
-    Future<void> _openForm({TransactionModel? existing}) async {
+  /// Membuka formulir tambah atau edit transaksi.
+  Future<void> _openForm({TransactionModel? existing}) async {
     await Navigator.push<bool>(
       context,
       MaterialPageRoute(
@@ -53,16 +56,17 @@ class _HomePageState extends State<HomePage> {
       ),
     );
 
-    // Always reload when we come back. The data may have been saved even if
-    // the form was closed with the back button, or showed an error afterwards.
     await _refresh();
   }
 
+  /// Menangani ketika transaksi ditekan.
   void _onTap(TransactionModel t) {
     if (t.type == 'transfer') {
       ScaffoldMessenger.of(context).showSnackBar(
         const SnackBar(
-          content: Text('Transfer tidak bisa diubah. Hapus lalu buat lagi.'),
+          content: Text(
+            'Transfer tidak bisa diubah. Hapus lalu buat lagi.',
+          ),
         ),
       );
       return;
@@ -71,6 +75,7 @@ class _HomePageState extends State<HomePage> {
     _openForm(existing: t);
   }
 
+  /// Menampilkan konfirmasi sebelum menghapus transaksi.
   Future<void> _confirmDelete(TransactionModel t) async {
     final isTransfer = t.type == 'transfer';
 
@@ -110,7 +115,6 @@ class _HomePageState extends State<HomePage> {
       error = e;
     }
 
-    // Reload in every case: the delete may have worked even if an error came.
     await _refresh();
 
     if (error != null && mounted) {
@@ -118,31 +122,80 @@ class _HomePageState extends State<HomePage> {
     }
   }
 
+  /// Warna berdasarkan jenis transaksi.
   MaterialColor _colorOf(String type) {
     if (type == 'income') return Colors.green;
     if (type == 'expense') return Colors.red;
-    return Colors.blue; // transfer
+    return Colors.blue;
   }
 
+  /// Ikon berdasarkan jenis transaksi.
   IconData _iconOf(String type) {
     if (type == 'income') return Icons.arrow_downward;
     if (type == 'expense') return Icons.arrow_upward;
-    return Icons.swap_horiz; // transfer
+    return Icons.swap_horiz;
   }
 
-  /// Income "+", expense "-". A transfer already has its own sign.
+  /// Nama jenis transaksi untuk ditampilkan.
+  String _typeLabel(String type) {
+    switch (type) {
+      case 'income':
+        return 'Pemasukan';
+      case 'expense':
+        return 'Pengeluaran';
+      case 'transfer':
+        return 'Transfer';
+      default:
+        return 'Transaksi';
+    }
+  }
+
+  /// Format jumlah transaksi.
   String _amountText(TransactionModel t) {
-    if (t.type == 'income') return '+${_money.format(t.amount)}';
-    if (t.type == 'expense') return '-${_money.format(t.amount)}';
+    if (t.type == 'income') {
+      return '+${_money.format(t.amount)}';
+    }
+
+    if (t.type == 'expense') {
+      return '-${_money.format(t.amount)}';
+    }
+
     return t.amount >= 0
         ? '+${_money.format(t.amount)}'
         : _money.format(t.amount);
   }
 
+  /// Menentukan judul transaksi.
+  String _titleOf(TransactionModel t) {
+    final note = t.note.trim();
+
+    if (note.isNotEmpty) {
+      return note;
+    }
+
+    return t.category.isNotEmpty ? t.category : 'Tanpa keterangan';
+  }
+
+  /// Menyusun informasi kategori, rekening, dan tanggal.
+  String _subtitleOf(TransactionModel t) {
+    final category = t.category.trim().isEmpty
+        ? 'Tanpa kategori'
+        : t.category.trim();
+
+    final account = AccountConfig.nameOf(t.account);
+
+    final date = DateFormat('d MMM y', 'id_ID').format(t.date);
+
+    return '${_typeLabel(t.type)} • $category\n'
+        '$account • $date';
+  }
+
   @override
   Widget build(BuildContext context) {
     return Scaffold(
-      appBar: AppBar(title: const Text('Finance Tracker')),
+      appBar: AppBar(
+        title: const Text('Finance Tracker'),
+      ),
       floatingActionButton: FloatingActionButton.extended(
         onPressed: () => _openForm(),
         icon: const Icon(Icons.add),
@@ -154,7 +207,9 @@ class _HomePageState extends State<HomePage> {
           future: _future,
           builder: (context, snapshot) {
             if (snapshot.connectionState == ConnectionState.waiting) {
-              return const Center(child: CircularProgressIndicator());
+              return const Center(
+                child: CircularProgressIndicator(),
+              );
             }
 
             if (snapshot.hasError) {
@@ -166,7 +221,9 @@ class _HomePageState extends State<HomePage> {
                     style: const TextStyle(color: Colors.red),
                   ),
                   const SizedBox(height: 12),
-                  const Text('Tarik ke bawah untuk mencoba lagi.'),
+                  const Text(
+                    'Tarik ke bawah untuk mencoba lagi.',
+                  ),
                 ],
               );
             }
@@ -185,7 +242,6 @@ class _HomePageState extends State<HomePage> {
             }
 
             return ListView.separated(
-              // Space at the bottom, so the button does not cover the last row.
               padding: const EdgeInsets.only(bottom: 88),
               itemCount: items.length + 1,
               separatorBuilder: (_, _) => const Divider(height: 1),
@@ -195,7 +251,10 @@ class _HomePageState extends State<HomePage> {
                     padding: EdgeInsets.fromLTRB(16, 8, 16, 8),
                     child: Text(
                       'Tap = ubah, tekan lama = hapus',
-                      style: TextStyle(color: Colors.grey, fontSize: 12),
+                      style: TextStyle(
+                        color: Colors.grey,
+                        fontSize: 12,
+                      ),
                     ),
                   );
                 }
@@ -204,14 +263,29 @@ class _HomePageState extends State<HomePage> {
                 final color = _colorOf(t.type);
 
                 return ListTile(
+                  contentPadding: const EdgeInsets.symmetric(
+                    horizontal: 16,
+                    vertical: 4,
+                  ),
                   leading: CircleAvatar(
                     backgroundColor: color.shade100,
-                    child: Icon(_iconOf(t.type), color: color.shade700),
+                    child: Icon(
+                      _iconOf(t.type),
+                      color: color.shade700,
+                    ),
                   ),
-                  title: Text(t.note.isEmpty ? t.category : t.note),
+                  title: Text(
+                    _titleOf(t),
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    style: const TextStyle(
+                      fontWeight: FontWeight.w600,
+                    ),
+                  ),
                   subtitle: Text(
-                    '${AccountConfig.nameOf(t.account)} • '
-                    '${DateFormat('d MMM y').format(t.date)}',
+                    _subtitleOf(t),
+                    maxLines: 2,
+                    overflow: TextOverflow.ellipsis,
                   ),
                   trailing: Text(
                     _amountText(t),

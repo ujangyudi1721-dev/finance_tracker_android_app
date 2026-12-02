@@ -11,15 +11,20 @@ import '../services/account_service.dart';
 import '../services/transaction_service.dart';
 import '../services/auth_service.dart';
 import '../services/household_service.dart';
+import '../services/notification_service.dart';
+import 'transaction_history_page.dart';
+import 'notifications_page.dart';
 
 /// Menyimpan hasil pemuatan data dashboard.
 class DashboardData {
   final FinanceResult result;
   final List<Map<String, dynamic>> accounts;
+  final List transactions;
 
   const DashboardData({
     required this.result,
     required this.accounts,
+    required this.transactions,
   });
 }
 
@@ -33,22 +38,40 @@ class DashboardPage extends StatefulWidget {
 class _DashboardPageState extends State<DashboardPage> {
   late Future<DashboardData> _future;
 
+  // Stream notifikasi realtime.
+  late Stream<List<Map<String, dynamic>>> _notificationsStream;
+
+  late int _selectedMonth;
+  late int _selectedYear;
+
   final NumberFormat _money = NumberFormat.currency(
     locale: 'id_ID',
     symbol: 'Rp ',
     decimalDigits: 0,
   );
 
-  /// Mengambil transaksi dan daftar akun dari Supabase.
-  ///
-  /// Semua akun tetap dimuat, termasuk akun nonaktif,
-  /// agar saldo dan total aset historis tetap diperhitungkan.
+  final List<String> _months = [
+    'Januari',
+    'Februari',
+    'Maret',
+    'April',
+    'Mei',
+    'Juni',
+    'Juli',
+    'Agustus',
+    'September',
+    'Oktober',
+    'November',
+    'Desember',
+  ];
+
   Future<DashboardData> _load() async {
     final accounts = await AccountService.getAccounts(
       activeOnly: false,
     );
 
-    final transactions = await TransactionService.getAllTransactions();
+    final transactions =
+        await TransactionService.getAllTransactions();
 
     final accountCodes = accounts
         .map((account) => account['kode'].toString())
@@ -62,16 +85,26 @@ class _DashboardPageState extends State<DashboardPage> {
     return DashboardData(
       result: result,
       accounts: accounts,
+      transactions: transactions,
     );
   }
 
   @override
   void initState() {
     super.initState();
+
+    final now = DateTime.now();
+
+    _selectedMonth = now.month;
+    _selectedYear = now.year;
+
     _future = _load();
+
+    // Memantau notifikasi pengguna secara realtime.
+    _notificationsStream =
+        NotificationService.watchNotifications();
   }
 
-  /// Memuat ulang dashboard ketika pengguna menarik layar ke bawah.
   Future<void> _refresh() async {
     final next = _load();
 
@@ -86,8 +119,10 @@ class _DashboardPageState extends State<DashboardPage> {
     }
   }
 
-  /// Mengambil nama akun berdasarkan kode akun.
-  String _accountName(String code, List<Map<String, dynamic>> accounts) {
+  String _accountName(
+    String code,
+    List<Map<String, dynamic>> accounts,
+  ) {
     for (final account in accounts) {
       if (account['kode']?.toString() == code) {
         return account['nama']?.toString() ?? code;
@@ -97,7 +132,6 @@ class _DashboardPageState extends State<DashboardPage> {
     return AccountConfig.nameOf(code);
   }
 
-  /// Mengambil nama singkat akun untuk label grafik.
   String _shortAccountName(
     String code,
     List<Map<String, dynamic>> accounts,
@@ -117,7 +151,6 @@ class _DashboardPageState extends State<DashboardPage> {
     return AccountConfig.shortNameOf(code);
   }
 
-  /// 1500 -> "2k", 2500000 -> "2.5M".
   static String _shortNumber(double value) {
     if (value.abs() >= 1000000) {
       return '${(value / 1000000).toStringAsFixed(1)}M';
@@ -130,7 +163,6 @@ class _DashboardPageState extends State<DashboardPage> {
     return value.toStringAsFixed(0);
   }
 
-  /// Membuat kartu ringkasan keuangan.
   Widget _summaryCard(
     String title,
     double value,
@@ -166,12 +198,59 @@ class _DashboardPageState extends State<DashboardPage> {
     );
   }
 
-  /// Membuat grafik saldo berdasarkan daftar akun dinamis.
+  List _getMonthlyTransactions(List transactions) {
+    final result = transactions.where((transaction) {
+      return transaction.date.year == _selectedYear &&
+          transaction.date.month == _selectedMonth;
+    }).toList();
+
+    result.sort((a, b) => b.date.compareTo(a.date));
+
+    return result;
+  }
+
+  Map<String, double> _getMonthlyTotals(List transactions) {
+    double income = 0;
+    double expense = 0;
+
+    for (final transaction in transactions) {
+      if (transaction.type == 'income') {
+        income += transaction.amount;
+      } else if (transaction.type == 'expense') {
+        expense += transaction.amount;
+      }
+    }
+
+    return {
+      'income': income,
+      'expense': expense,
+    };
+  }
+
+  Map<String, double> _getExpenseCategories(List transactions) {
+    final categories = <String, double>{};
+
+    for (final transaction in transactions) {
+      if (transaction.type != 'expense') continue;
+
+      final category = transaction.category.trim().isEmpty
+          ? 'Tanpa Kategori'
+          : transaction.category.trim();
+
+      categories[category] =
+          (categories[category] ?? 0) + transaction.amount;
+    }
+
+    final sortedEntries = categories.entries.toList()
+      ..sort((a, b) => b.value.compareTo(a.value));
+
+    return Map.fromEntries(sortedEntries);
+  }
+
   Widget _buildChart(
     FinanceResult result,
     List<Map<String, dynamic>> accounts,
   ) {
-    // Mengambil seluruh kode akun dari hasil perhitungan.
     final keys = result.accounts.keys.toList();
 
     if (keys.isEmpty) {
@@ -180,7 +259,6 @@ class _DashboardPageState extends State<DashboardPage> {
       );
     }
 
-    // Menentukan batas minimum dan maksimum grafik.
     var low = 0.0;
     var high = 0.0;
 
@@ -276,15 +354,420 @@ class _DashboardPageState extends State<DashboardPage> {
     );
   }
 
-  /// Membangun seluruh isi dashboard.
+  Widget _buildPeriodFilter() {
+    final currentYear = DateTime.now().year;
+
+    final years = <int>{
+      for (int year = currentYear - 5;
+          year <= currentYear + 1;
+          year++)
+        year,
+      _selectedYear,
+    }.toList()
+      ..sort((a, b) => b.compareTo(a));
+
+    return Card(
+      child: Padding(
+        padding: const EdgeInsets.symmetric(
+          horizontal: 12,
+          vertical: 8,
+        ),
+        child: Row(
+          children: [
+            const Icon(Icons.calendar_month),
+            const SizedBox(width: 8),
+            const Expanded(
+              child: Text(
+                'Periode Laporan',
+                style: TextStyle(fontWeight: FontWeight.bold),
+              ),
+            ),
+            DropdownButton<int>(
+              value: _selectedMonth,
+              underline: const SizedBox.shrink(),
+              items: List.generate(12, (index) {
+                return DropdownMenuItem<int>(
+                  value: index + 1,
+                  child: Text(_months[index]),
+                );
+              }),
+              onChanged: (value) {
+                if (value == null) return;
+
+                setState(() {
+                  _selectedMonth = value;
+                });
+              },
+            ),
+            const SizedBox(width: 8),
+            DropdownButton<int>(
+              value: _selectedYear,
+              underline: const SizedBox.shrink(),
+              items: years.map((year) {
+                return DropdownMenuItem<int>(
+                  value: year,
+                  child: Text(year.toString()),
+                );
+              }).toList(),
+              onChanged: (value) {
+                if (value == null) return;
+
+                setState(() {
+                  _selectedYear = value;
+                });
+              },
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+
+  Widget _buildMonthlySummary(Map<String, double> totals) {
+    final income = totals['income'] ?? 0;
+    final expense = totals['expense'] ?? 0;
+    final balance = income - expense;
+
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        Text(
+          'Ringkasan Bulanan',
+          style: Theme.of(context).textTheme.titleMedium,
+        ),
+        Row(
+          children: [
+            Expanded(
+              child: _summaryCard(
+                'Pemasukan',
+                income,
+                Colors.green,
+              ),
+            ),
+            Expanded(
+              child: _summaryCard(
+                'Pengeluaran',
+                expense,
+                Colors.red,
+              ),
+            ),
+          ],
+        ),
+        Row(
+          children: [
+            Expanded(
+              child: _summaryCard(
+                'Sisa Bulanan',
+                balance,
+                balance >= 0 ? Colors.teal : Colors.red,
+              ),
+            ),
+          ],
+        ),
+      ],
+    );
+  }
+
+  Widget _buildMonthlyComparison(Map<String, double> totals) {
+    final income = totals['income'] ?? 0;
+    final expense = totals['expense'] ?? 0;
+
+    final maxValue = max(max(income, expense), 1.0);
+
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        Text(
+          'Grafik Pemasukan dan Pengeluaran',
+          style: Theme.of(context).textTheme.titleMedium,
+        ),
+        const SizedBox(height: 12),
+        SizedBox(
+          height: 210,
+          child: BarChart(
+            BarChartData(
+              alignment: BarChartAlignment.spaceAround,
+              maxY: maxValue * 1.25,
+              minY: 0,
+              gridData: const FlGridData(show: true),
+              borderData: FlBorderData(show: false),
+              titlesData: FlTitlesData(
+                topTitles: const AxisTitles(
+                  sideTitles: SideTitles(showTitles: false),
+                ),
+                rightTitles: const AxisTitles(
+                  sideTitles: SideTitles(showTitles: false),
+                ),
+                leftTitles: AxisTitles(
+                  sideTitles: SideTitles(
+                    showTitles: true,
+                    reservedSize: 48,
+                    getTitlesWidget: (value, meta) {
+                      return SideTitleWidget(
+                        meta: meta,
+                        child: Text(
+                          _shortNumber(value),
+                          style: const TextStyle(fontSize: 10),
+                        ),
+                      );
+                    },
+                  ),
+                ),
+                bottomTitles: AxisTitles(
+                  sideTitles: SideTitles(
+                    showTitles: true,
+                    reservedSize: 32,
+                    getTitlesWidget: (value, meta) {
+                      String label;
+
+                      if (value.toInt() == 0) {
+                        label = 'Pemasukan';
+                      } else if (value.toInt() == 1) {
+                        label = 'Pengeluaran';
+                      } else {
+                        return const SizedBox.shrink();
+                      }
+
+                      return SideTitleWidget(
+                        meta: meta,
+                        child: Text(
+                          label,
+                          style: const TextStyle(fontSize: 10),
+                        ),
+                      );
+                    },
+                  ),
+                ),
+              ),
+              barGroups: [
+                BarChartGroupData(
+                  x: 0,
+                  barRods: [
+                    BarChartRodData(
+                      toY: income,
+                      color: Colors.green,
+                      width: 38,
+                      borderRadius: BorderRadius.circular(5),
+                    ),
+                  ],
+                ),
+                BarChartGroupData(
+                  x: 1,
+                  barRods: [
+                    BarChartRodData(
+                      toY: expense,
+                      color: Colors.red,
+                      width: 38,
+                      borderRadius: BorderRadius.circular(5),
+                    ),
+                  ],
+                ),
+              ],
+              barTouchData: BarTouchData(
+                touchTooltipData: BarTouchTooltipData(
+                  getTooltipItem: (group, groupIndex, rod, rodIndex) {
+                    final label = group.x == 0
+                        ? 'Pemasukan'
+                        : 'Pengeluaran';
+
+                    return BarTooltipItem(
+                      '$label\n${_money.format(rod.toY)}',
+                      const TextStyle(
+                        color: Colors.white,
+                        fontSize: 12,
+                      ),
+                    );
+                  },
+                ),
+              ),
+            ),
+          ),
+        ),
+        const SizedBox(height: 8),
+        const Row(
+          mainAxisAlignment: MainAxisAlignment.center,
+          children: [
+            Icon(Icons.circle, color: Colors.green, size: 10),
+            SizedBox(width: 5),
+            Text('Pemasukan'),
+            SizedBox(width: 18),
+            Icon(Icons.circle, color: Colors.red, size: 10),
+            SizedBox(width: 5),
+            Text('Pengeluaran'),
+          ],
+        ),
+      ],
+    );
+  }
+
+  Widget _buildCategoryChart(Map<String, double> categories) {
+    final total = categories.values.fold<double>(
+      0,
+      (sum, value) => sum + value,
+    );
+
+    final colors = [
+      Colors.blue,
+      Colors.orange,
+      Colors.green,
+      Colors.purple,
+      Colors.red,
+      Colors.teal,
+      Colors.pink,
+      Colors.amber,
+      Colors.indigo,
+      Colors.cyan,
+    ];
+
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        Text(
+          'Pengeluaran Berdasarkan Kategori',
+          style: Theme.of(context).textTheme.titleMedium,
+        ),
+        const SizedBox(height: 12),
+        if (categories.isEmpty || total <= 0)
+          const Card(
+            child: Padding(
+              padding: EdgeInsets.all(20),
+              child: Center(
+                child: Text(
+                  'Belum ada pengeluaran pada periode ini.',
+                ),
+              ),
+            ),
+          )
+        else ...[
+          SizedBox(
+            height: 220,
+            child: PieChart(
+              PieChartData(
+                sectionsSpace: 3,
+                centerSpaceRadius: 38,
+                sections: [
+                  for (int i = 0; i < categories.length; i++)
+                    PieChartSectionData(
+                      value: categories.values.elementAt(i),
+                      color: colors[i % colors.length],
+                      radius: 75,
+                      title:
+                          '${(categories.values.elementAt(i) / total * 100).toStringAsFixed(0)}%',
+                      titleStyle: const TextStyle(
+                        color: Colors.white,
+                        fontSize: 11,
+                        fontWeight: FontWeight.bold,
+                      ),
+                    ),
+                ],
+              ),
+            ),
+          ),
+          const SizedBox(height: 12),
+
+          // Setiap kategori dapat ditekan untuk melihat transaksinya.
+          for (int i = 0; i < categories.length; i++)
+            InkWell(
+              borderRadius: BorderRadius.circular(8),
+              onTap: () {
+                final selectedCategory =
+                    categories.keys.elementAt(i);
+
+                Navigator.push(
+                  context,
+                  MaterialPageRoute(
+                    builder: (_) => TransactionHistoryPage(
+                      initialMonth: _selectedMonth,
+                      initialYear: _selectedYear,
+                      category: selectedCategory,
+                      type: 'expense',
+                    ),
+                  ),
+                );
+              },
+              child: Padding(
+                padding: const EdgeInsets.symmetric(vertical: 8),
+                child: Row(
+                  children: [
+                    Container(
+                      width: 12,
+                      height: 12,
+                      decoration: BoxDecoration(
+                        color: colors[i % colors.length],
+                        shape: BoxShape.circle,
+                      ),
+                    ),
+                    const SizedBox(width: 8),
+                    Expanded(
+                      child: Text(
+                        categories.keys.elementAt(i),
+                      ),
+                    ),
+                    Text(
+                      _money.format(
+                        categories.values.elementAt(i),
+                      ),
+                      style: const TextStyle(
+                        fontWeight: FontWeight.bold,
+                      ),
+                    ),
+                    const SizedBox(width: 6),
+                    const Icon(
+                      Icons.chevron_right,
+                      size: 18,
+                      color: Colors.grey,
+                    ),
+                  ],
+                ),
+              ),
+            ),
+        ],
+      ],
+    );
+  }
+
+  bool _isAccountInactive(
+    String code,
+    List<Map<String, dynamic>> accounts,
+  ) {
+    for (final account in accounts) {
+      if (account['kode']?.toString() == code) {
+        return account['is_active'] != true;
+      }
+    }
+
+    return false;
+  }
+
   Widget _buildContent(DashboardData data) {
     final result = data.result;
     final accounts = data.accounts;
 
+    final monthlyTransactions = _getMonthlyTransactions(
+      data.transactions,
+    );
+
+    final monthlyTotals = _getMonthlyTotals(
+      monthlyTransactions,
+    );
+
+    final expenseCategories = _getExpenseCategories(
+      monthlyTransactions,
+    );
+
     return ListView(
       padding: const EdgeInsets.all(12),
       children: [
-        // Ringkasan pemasukan dan pengeluaran.
+        // ==========================================
+        // 1. RINGKASAN KESELURUHAN
+        // ==========================================
+        Text(
+          'Ringkasan Keseluruhan',
+          style: Theme.of(context).textTheme.titleLarge,
+        ),
+
+        const SizedBox(height: 8),
+
         Row(
           children: [
             Expanded(
@@ -304,7 +787,6 @@ class _DashboardPageState extends State<DashboardPage> {
           ],
         ),
 
-        // Ringkasan saldo dan total aset.
         Row(
           children: [
             Expanded(
@@ -324,7 +806,7 @@ class _DashboardPageState extends State<DashboardPage> {
           ],
         ),
 
-        // Memperingatkan pengguna jika saldo dan aset tidak cocok.
+        // Peringatan jika terdapat selisih saldo dan aset.
         if (result.difference.abs() > 0.5)
           Card(
             color: Colors.orange.shade50,
@@ -350,17 +832,94 @@ class _DashboardPageState extends State<DashboardPage> {
             ),
           ),
 
+        const SizedBox(height: 20),
+
+        // ==========================================
+        // 2. FILTER PERIODE
+        // ==========================================
+        _buildPeriodFilter(),
+
+        const SizedBox(height: 12),
+
+        // ==========================================
+        // 3. RINGKASAN BULANAN
+        // ==========================================
+        _buildMonthlySummary(monthlyTotals),
+
+        // Jumlah transaksi pada periode terpilih.
+        Card(
+          child: Padding(
+            padding: const EdgeInsets.all(14),
+            child: Row(
+              children: [
+                const Icon(
+                  Icons.receipt_long,
+                  color: Colors.blue,
+                ),
+                const SizedBox(width: 10),
+                const Expanded(
+                  child: Text('Jumlah transaksi bulan ini'),
+                ),
+                Text(
+                  monthlyTransactions.length.toString(),
+                  style: const TextStyle(
+                    fontWeight: FontWeight.bold,
+                    fontSize: 18,
+                  ),
+                ),
+              ],
+            ),
+          ),
+        ),
+
+        const SizedBox(height: 8),
+
+        // Membuka semua transaksi pada periode terpilih.
+        OutlinedButton.icon(
+          icon: const Icon(Icons.receipt_long),
+          label: const Text('Lihat Semua Transaksi'),
+          onPressed: () {
+            Navigator.push(
+              context,
+              MaterialPageRoute(
+                builder: (_) => TransactionHistoryPage(
+                  initialMonth: _selectedMonth,
+                  initialYear: _selectedYear,
+                ),
+              ),
+            );
+          },
+        ),
+
         const SizedBox(height: 16),
 
+        // ==========================================
+        // 4. GRAFIK PEMASUKAN DAN PENGELUARAN
+        // ==========================================
+        _buildMonthlyComparison(monthlyTotals),
+
+        const SizedBox(height: 24),
+
+        // ==========================================
+        // 5. PENGELUARAN BERDASARKAN KATEGORI
+        // ==========================================
+        _buildCategoryChart(expenseCategories),
+
+        const Divider(height: 36),
+
+        // ==========================================
+        // 6. SALDO SETIAP REKENING
+        // ==========================================
         Text(
-          'Akun',
+          'Saldo Akun',
           style: Theme.of(context).textTheme.titleMedium,
         ),
 
-        // Menampilkan saldo seluruh akun dari database.
         for (final entry in result.accounts.entries)
           ListTile(
-            contentPadding: const EdgeInsets.symmetric(horizontal: 4),
+            contentPadding: const EdgeInsets.symmetric(
+              horizontal: 4,
+            ),
             leading: Container(
               width: 16,
               height: 16,
@@ -389,8 +948,11 @@ class _DashboardPageState extends State<DashboardPage> {
 
         const SizedBox(height: 16),
 
+        // ==========================================
+        // 7. GRAFIK SALDO AKUN
+        // ==========================================
         Text(
-          'Grafik saldo akun',
+          'Grafik Saldo Akun',
           style: Theme.of(context).textTheme.titleMedium,
         ),
 
@@ -404,21 +966,6 @@ class _DashboardPageState extends State<DashboardPage> {
     );
   }
 
-  /// Memeriksa apakah suatu akun berstatus nonaktif.
-  bool _isAccountInactive(
-    String code,
-    List<Map<String, dynamic>> accounts,
-  ) {
-    for (final account in accounts) {
-      if (account['kode']?.toString() == code) {
-        return account['is_active'] != true;
-      }
-    }
-
-    return false;
-  }
-
-  /// Menampilkan informasi akun dan tombol Logout.
   Future<void> _showAccountDialog() async {
     final user = AuthService.currentUser;
 
@@ -532,6 +1079,71 @@ class _DashboardPageState extends State<DashboardPage> {
       appBar: AppBar(
         title: const Text('Dashboard'),
         actions: [
+          // ==========================================
+          // IKON NOTIFIKASI REALTIME
+          // ==========================================
+          StreamBuilder<List<Map<String, dynamic>>>(
+            stream: _notificationsStream,
+            builder: (context, snapshot) {
+              final notifications = snapshot.data ?? [];
+
+              final unreadCount =
+                  NotificationService.countUnread(notifications);
+
+              return IconButton(
+                tooltip: 'Notifikasi',
+                onPressed: () {
+                  Navigator.push(
+                    context,
+                    MaterialPageRoute(
+                      builder: (_) => const NotificationsPage(),
+                    ),
+                  );
+                },
+                icon: Stack(
+                  clipBehavior: Clip.none,
+                  children: [
+                    const Icon(Icons.notifications_none),
+
+                    if (unreadCount > 0)
+                      Positioned(
+                        right: -7,
+                        top: -5,
+                        child: Container(
+                          padding: const EdgeInsets.symmetric(
+                            horizontal: 5,
+                            vertical: 2,
+                          ),
+                          decoration: BoxDecoration(
+                            color: Colors.red,
+                            borderRadius: BorderRadius.circular(10),
+                          ),
+                          constraints: const BoxConstraints(
+                            minWidth: 17,
+                            minHeight: 17,
+                          ),
+                          child: Text(
+                            unreadCount > 99
+                                ? '99+'
+                                : unreadCount.toString(),
+                            textAlign: TextAlign.center,
+                            style: const TextStyle(
+                              color: Colors.white,
+                              fontSize: 10,
+                              fontWeight: FontWeight.bold,
+                            ),
+                          ),
+                        ),
+                      ),
+                  ],
+                ),
+              );
+            },
+          ),
+
+          // ==========================================
+          // INFORMASI AKUN DAN LOGOUT
+          // ==========================================
           IconButton(
             tooltip: 'Akun dan Logout',
             icon: const Icon(Icons.account_circle_outlined),

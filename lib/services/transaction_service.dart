@@ -17,6 +17,13 @@ class TransactionService {
     return date.toIso8601String().split('T').first;
   }
 
+  /// Query transaksi beserta nama kategori dari tabel master.
+  ///
+  /// Transfer tidak memiliki category_id sehingga relasi kategori
+  /// dapat bernilai null.
+  static const String _transactionSelect =
+      '*, transaction_categories!transactions_category_household_fkey(nama)';
+
   /// Mengambil identitas rumah tangga dan pengguna yang sedang login.
   static Future<Map<String, String>> _getHouseholdContext() async {
     final user = _db.auth.currentUser;
@@ -113,7 +120,8 @@ class TransactionService {
   // READ
   // ==========================================================================
 
-  /// Mengambil transaksi rumah tangga, dimulai dari tanggal terbaru.
+  /// Mengambil transaksi rumah tangga beserta nama kategori master.
+  /// Dimulai dari tanggal terbaru.
   static Future<List<TransactionModel>> getTransactions({
     int? limit,
   }) async {
@@ -121,7 +129,7 @@ class TransactionService {
 
     var query = _db
         .from('transactions')
-        .select()
+        .select(_transactionSelect)
         .eq('household_id', context['household_id']!)
         .order('tanggal', ascending: false)
         .order('id', ascending: false);
@@ -143,7 +151,7 @@ class TransactionService {
     while (true) {
       final rows = await _db
           .from('transactions')
-          .select()
+          .select(_transactionSelect)
           .eq('household_id', context['household_id']!)
           .order('tanggal', ascending: false)
           .order('id', ascending: false)
@@ -296,8 +304,7 @@ class TransactionService {
       );
     }
 
-    final previousCategoryId =
-        existingRows['category_id']?.toString();
+    final previousCategoryId = existingRows['category_id']?.toString();
 
     await _validateCategory(
       categoryId: transaction.categoryId ?? '',
