@@ -1,0 +1,26 @@
+BEGIN;
+
+TRUNCATE TABLE
+    public.transactions,
+    public.loan_payments,
+    public.loan_installments,
+    public.loans,
+    public.notifications;
+
+-- Periksa hasil reset sebelum transaksi diselesaikan.
+SELECT 'transactions' AS table_name, COUNT(*) AS total
+FROM public.transactions
+
+UNION ALL
+SELECT 'loan_payments', COUNT(*) FROM public.loan_payments
+
+UNION ALL
+SELECT 'loan_installments', COUNT(*) FROM public.loan_installments
+
+UNION ALL
+SELECT 'loans', COUNT(*) FROM public.loans
+
+UNION ALL
+SELECT 'notifications', COUNT(*) FROM public.notifications;
+
+COMMIT;

@@ -8,6 +8,7 @@ import 'package:firebase_messaging/firebase_messaging.dart';
 import 'config/app_config.dart';
 import 'auth_gate.dart';
 import 'firebase_options.dart';
+import 'package:flutter_localizations/flutter_localizations.dart';
 
 /// Handler untuk pesan FCM ketika aplikasi berada di background.
 @pragma('vm:entry-point')
@@ -55,7 +56,6 @@ Future<void> main() async {
   // Menjalankan aplikasi utama.
   runApp(const MyApp());
 }
-
 /// Widget utama aplikasi.
 class MyApp extends StatelessWidget {
   const MyApp({super.key});
@@ -71,6 +71,19 @@ class MyApp extends StatelessWidget {
         colorSchemeSeed: Colors.teal,
         useMaterial3: true,
       ),
+
+      // Mengatur localization aplikasi.
+      localizationsDelegates: const [
+        GlobalMaterialLocalizations.delegate,
+        GlobalWidgetsLocalizations.delegate,
+        GlobalCupertinoLocalizations.delegate,
+      ],
+
+      // Bahasa utama Indonesia, dengan dukungan bahasa Inggris.
+      supportedLocales: const [
+        Locale('id'),
+        Locale('en'),
+      ],
 
       // AuthGate menentukan halaman berdasarkan status login.
       home: const AuthGate(),

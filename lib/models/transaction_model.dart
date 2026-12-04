@@ -9,6 +9,10 @@ class TransactionModel {
   final String account;
   final String note;
 
+  // Identitas transaksi yang terhubung dengan pinjaman.
+  final String? loanId;
+  final String? loanTransactionRole;
+
   const TransactionModel({
     required this.id,
     required this.date,
@@ -18,7 +22,12 @@ class TransactionModel {
     required this.amount,
     required this.account,
     required this.note,
+    this.loanId,
+    this.loanTransactionRole,
   });
+
+  /// Menandai transaksi yang merupakan bagian dari arus kas pinjaman.
+  bool get isLoanTransaction => loanId != null;
 
   factory TransactionModel.fromMap(Map<String, dynamic> map) {
     // Membaca nama kategori dari relasi tabel master.
@@ -46,6 +55,9 @@ class TransactionModel {
       amount: (map['jumlah'] as num?)?.toDouble() ?? 0,
       account: (map['akun'] as String? ?? '').trim().toLowerCase(),
       note: map['keterangan'] as String? ?? '',
+      loanId: map['loan_id']?.toString(),
+      loanTransactionRole:
+          map['loan_transaction_role']?.toString(),
     );
   }
 
@@ -57,5 +69,7 @@ class TransactionModel {
         'jumlah': amount,
         'akun': account,
         'keterangan': note,
+        'loan_id': loanId,
+        'loan_transaction_role': loanTransactionRole,
       };
 }

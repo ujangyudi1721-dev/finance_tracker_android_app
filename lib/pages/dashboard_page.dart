@@ -65,6 +65,7 @@ class _DashboardPageState extends State<DashboardPage> {
     'Desember',
   ];
 
+  /// Mengambil rekening dan seluruh transaksi rumah tangga.
   Future<DashboardData> _load() async {
     final accounts = await AccountService.getAccounts(
       activeOnly: false,
@@ -198,6 +199,7 @@ class _DashboardPageState extends State<DashboardPage> {
     );
   }
 
+  /// Mengambil transaksi berdasarkan bulan dan tahun terpilih.
   List _getMonthlyTransactions(List transactions) {
     final result = transactions.where((transaction) {
       return transaction.date.year == _selectedYear &&
@@ -209,11 +211,15 @@ class _DashboardPageState extends State<DashboardPage> {
     return result;
   }
 
+  /// Menghitung pendapatan dan pengeluaran biasa.
+  /// Transaksi pinjaman tidak dimasukkan.
   Map<String, double> _getMonthlyTotals(List transactions) {
     double income = 0;
     double expense = 0;
 
     for (final transaction in transactions) {
+      if (transaction.isLoanTransaction) continue;
+
       if (transaction.type == 'income') {
         income += transaction.amount;
       } else if (transaction.type == 'expense') {
@@ -227,11 +233,38 @@ class _DashboardPageState extends State<DashboardPage> {
     };
   }
 
+  /// Menghitung arus kas pinjaman pada periode terpilih.
+  Map<String, double> _getMonthlyLoanCashFlow(
+    List transactions,
+  ) {
+    double cashIn = 0;
+    double cashOut = 0;
+
+    for (final transaction in transactions) {
+      if (!transaction.isLoanTransaction) continue;
+
+      if (transaction.type == 'income') {
+        cashIn += transaction.amount;
+      } else if (transaction.type == 'expense') {
+        cashOut += transaction.amount;
+      }
+    }
+
+    return {
+      'cashIn': cashIn,
+      'cashOut': cashOut,
+      'net': cashIn - cashOut,
+    };
+  }
+
+  /// Menghitung pengeluaran berdasarkan kategori.
+  /// Pembayaran pinjaman tidak dimasukkan.
   Map<String, double> _getExpenseCategories(List transactions) {
     final categories = <String, double>{};
 
     for (final transaction in transactions) {
       if (transaction.type != 'expense') continue;
+      if (transaction.isLoanTransaction) continue;
 
       final category = transaction.category.trim().isEmpty
           ? 'Tanpa Kategori'
@@ -247,6 +280,7 @@ class _DashboardPageState extends State<DashboardPage> {
     return Map.fromEntries(sortedEntries);
   }
 
+  /// Grafik saldo setiap rekening.
   Widget _buildChart(
     FinanceResult result,
     List<Map<String, dynamic>> accounts,
@@ -354,6 +388,7 @@ class _DashboardPageState extends State<DashboardPage> {
     );
   }
 
+  /// Filter bulan dan tahun.
   Widget _buildPeriodFilter() {
     final currentYear = DateTime.now().year;
 
@@ -423,6 +458,7 @@ class _DashboardPageState extends State<DashboardPage> {
     );
   }
 
+  /// Ringkasan pendapatan dan pengeluaran bulanan.
   Widget _buildMonthlySummary(Map<String, double> totals) {
     final income = totals['income'] ?? 0;
     final expense = totals['expense'] ?? 0;
@@ -468,6 +504,64 @@ class _DashboardPageState extends State<DashboardPage> {
     );
   }
 
+  /// Ringkasan arus kas pinjaman.
+  Widget _buildLoanCashFlowSummary(
+    Map<String, double> cashFlow,
+  ) {
+    final cashIn = cashFlow['cashIn'] ?? 0;
+    final cashOut = cashFlow['cashOut'] ?? 0;
+    final net = cashFlow['net'] ?? 0;
+
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        Text(
+          'Arus Kas Pinjaman',
+          style: Theme.of(context).textTheme.titleMedium,
+        ),
+        const SizedBox(height: 4),
+        const Text(
+          'Pergerakan uang dari pencairan dan pembayaran pinjaman. '
+          'Tidak termasuk pendapatan atau pengeluaran rumah tangga.',
+          style: TextStyle(
+            fontSize: 12,
+            color: Colors.grey,
+          ),
+        ),
+        Row(
+          children: [
+            Expanded(
+              child: _summaryCard(
+                'Uang Masuk',
+                cashIn,
+                Colors.green,
+              ),
+            ),
+            Expanded(
+              child: _summaryCard(
+                'Uang Keluar',
+                cashOut,
+                Colors.orange,
+              ),
+            ),
+          ],
+        ),
+        Row(
+          children: [
+            Expanded(
+              child: _summaryCard(
+                'Arus Kas Bersih',
+                net,
+                net >= 0 ? Colors.teal : Colors.red,
+              ),
+            ),
+          ],
+        ),
+      ],
+    );
+  }
+
+  /// Grafik perbandingan pendapatan dan pengeluaran.
   Widget _buildMonthlyComparison(Map<String, double> totals) {
     final income = totals['income'] ?? 0;
     final expense = totals['expense'] ?? 0;
@@ -600,6 +694,7 @@ class _DashboardPageState extends State<DashboardPage> {
     );
   }
 
+  /// Grafik pengeluaran berdasarkan kategori.
   Widget _buildCategoryChart(Map<String, double> categories) {
     final total = categories.values.fold<double>(
       0,
@@ -664,8 +759,6 @@ class _DashboardPageState extends State<DashboardPage> {
             ),
           ),
           const SizedBox(height: 12),
-
-          // Setiap kategori dapat ditekan untuk melihat transaksinya.
           for (int i = 0; i < categories.length; i++)
             InkWell(
               borderRadius: BorderRadius.circular(8),
@@ -739,6 +832,7 @@ class _DashboardPageState extends State<DashboardPage> {
     return false;
   }
 
+  /// Konten utama dashboard.
   Widget _buildContent(DashboardData data) {
     final result = data.result;
     final accounts = data.accounts;
@@ -748,6 +842,10 @@ class _DashboardPageState extends State<DashboardPage> {
     );
 
     final monthlyTotals = _getMonthlyTotals(
+      monthlyTransactions,
+    );
+
+    final monthlyLoanCashFlow = _getMonthlyLoanCashFlow(
       monthlyTransactions,
     );
 
@@ -772,14 +870,14 @@ class _DashboardPageState extends State<DashboardPage> {
           children: [
             Expanded(
               child: _summaryCard(
-                'Total Income',
+                'Total Pendapatan',
                 result.totalIncome,
                 Colors.green,
               ),
             ),
             Expanded(
               child: _summaryCard(
-                'Total Expense',
+                'Total Pengeluaran',
                 result.totalExpense,
                 Colors.red,
               ),
@@ -791,14 +889,14 @@ class _DashboardPageState extends State<DashboardPage> {
           children: [
             Expanded(
               child: _summaryCard(
-                'Saldo',
+                'Surplus Rumah Tangga',
                 result.balance,
                 result.balance >= 0 ? Colors.teal : Colors.red,
               ),
             ),
             Expanded(
               child: _summaryCard(
-                'Total Aset',
+                'Total Saldo Rekening',
                 result.totalAssets,
                 Colors.blue,
               ),
@@ -806,7 +904,36 @@ class _DashboardPageState extends State<DashboardPage> {
           ],
         ),
 
-        // Peringatan jika terdapat selisih saldo dan aset.
+        // ==========================================
+        // 2. ARUS KAS PINJAMAN KESELURUHAN
+        // ==========================================
+        const SizedBox(height: 12),
+
+        Text(
+          'Arus Kas Pinjaman Keseluruhan',
+          style: Theme.of(context).textTheme.titleMedium,
+        ),
+
+        Row(
+          children: [
+            Expanded(
+              child: _summaryCard(
+                'Total Uang Masuk',
+                result.loanCashIn,
+                Colors.green,
+              ),
+            ),
+            Expanded(
+              child: _summaryCard(
+                'Total Uang Keluar',
+                result.loanCashOut,
+                Colors.orange,
+              ),
+            ),
+          ],
+        ),
+
+        // Peringatan jika rekonsiliasi saldo tidak sesuai.
         if (result.difference.abs() > 0.5)
           Card(
             color: Colors.orange.shade50,
@@ -822,9 +949,8 @@ class _DashboardPageState extends State<DashboardPage> {
                   Expanded(
                     child: Text(
                       'Ada selisih ${_money.format(result.difference)} '
-                      'antara Saldo dan Total Aset. Biasanya karena '
-                      'transfer yang hanya terhapus satu sisi, atau '
-                      'transaksi dengan akun yang tidak dikenal.',
+                      'antara perhitungan arus kas dan total saldo rekening. '
+                      'Periksa transaksi, transfer, atau rekening yang digunakan.',
                     ),
                   ),
                 ],
@@ -835,16 +961,23 @@ class _DashboardPageState extends State<DashboardPage> {
         const SizedBox(height: 20),
 
         // ==========================================
-        // 2. FILTER PERIODE
+        // 3. FILTER PERIODE
         // ==========================================
         _buildPeriodFilter(),
 
         const SizedBox(height: 12),
 
         // ==========================================
-        // 3. RINGKASAN BULANAN
+        // 4. RINGKASAN BULANAN
         // ==========================================
         _buildMonthlySummary(monthlyTotals),
+
+        const SizedBox(height: 12),
+
+        // ==========================================
+        // 5. ARUS KAS PINJAMAN BULANAN
+        // ==========================================
+        _buildLoanCashFlowSummary(monthlyLoanCashFlow),
 
         // Jumlah transaksi pada periode terpilih.
         Card(
@@ -894,24 +1027,24 @@ class _DashboardPageState extends State<DashboardPage> {
         const SizedBox(height: 16),
 
         // ==========================================
-        // 4. GRAFIK PEMASUKAN DAN PENGELUARAN
+        // 6. GRAFIK PEMASUKAN DAN PENGELUARAN
         // ==========================================
         _buildMonthlyComparison(monthlyTotals),
 
         const SizedBox(height: 24),
 
         // ==========================================
-        // 5. PENGELUARAN BERDASARKAN KATEGORI
+        // 7. PENGELUARAN BERDASARKAN KATEGORI
         // ==========================================
         _buildCategoryChart(expenseCategories),
 
         const Divider(height: 36),
 
         // ==========================================
-        // 6. SALDO SETIAP REKENING
+        // 8. SALDO SETIAP REKENING
         // ==========================================
         Text(
-          'Saldo Akun',
+          'Saldo Setiap Rekening',
           style: Theme.of(context).textTheme.titleMedium,
         ),
 
@@ -949,10 +1082,10 @@ class _DashboardPageState extends State<DashboardPage> {
         const SizedBox(height: 16),
 
         // ==========================================
-        // 7. GRAFIK SALDO AKUN
+        // 9. GRAFIK SALDO REKENING
         // ==========================================
         Text(
-          'Grafik Saldo Akun',
+          'Grafik Saldo Rekening',
           style: Theme.of(context).textTheme.titleMedium,
         ),
 
@@ -966,6 +1099,7 @@ class _DashboardPageState extends State<DashboardPage> {
     );
   }
 
+  /// Dialog informasi akun dan logout.
   Future<void> _showAccountDialog() async {
     final user = AuthService.currentUser;
 

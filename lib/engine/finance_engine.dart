@@ -1,4 +1,5 @@
 
+import '../config/account_config.dart';
 import '../models/transaction_model.dart';
 
 /// Menyimpan informasi masalah yang ditemukan pada transaksi.
@@ -21,87 +22,137 @@ class FinanceIssue {
 class FinanceResult {
   final double totalIncome;
   final double totalExpense;
+
+  // Arus kas pinjaman.
+  final double loanCashIn;
+  final double loanCashOut;
+
+  // Saldo setiap rekening.
   final Map<String, double> accounts;
 
   const FinanceResult({
     required this.totalIncome,
     required this.totalExpense,
+    required this.loanCashIn,
+    required this.loanCashOut,
     required this.accounts,
   });
 
-  /// Pendapatan dikurangi pengeluaran.
   double get balance => totalIncome - totalExpense;
 
-  /// Jumlah seluruh saldo rekening.
+  double get loanNetCashFlow => loanCashIn - loanCashOut;
+
   double get totalAssets =>
       accounts.values.fold<double>(0, (sum, value) => sum + value);
 
-  /// Selisih antara saldo perhitungan dan total aset rekening.
-  double get difference => balance - totalAssets;
+  double get difference =>
+      balance + loanNetCashFlow - totalAssets;
 }
 
 /// Mesin utama perhitungan keuangan.
 class FinanceEngine {
-  /// Memproses transaksi dan menghitung saldo setiap akun.
+  /// Mengambil daftar rekening yang dianggap valid.
   ///
-  /// [accountCodes] berisi kode akun dari database Supabase.
-  /// Akun yang belum memiliki transaksi tetap mendapatkan saldo nol.
+  /// Jika accountCodes tidak diberikan, gunakan AccountConfig.
+  /// Jika diberikan, gunakan daftar dari database.
+  static Set<String> _getKnownAccounts(List<String> accountCodes) {
+    final source = accountCodes.isEmpty
+        ? AccountConfig.accounts.keys.toList()
+        : accountCodes;
+
+    return source
+        .map((code) => code.trim().toLowerCase())
+        .where((code) => code.isNotEmpty)
+        .toSet();
+  }
+
+  /// Memproses transaksi dan menghitung saldo setiap rekening.
   ///
-  /// Kode akun yang ditemukan dalam transaksi juga otomatis ditambahkan
-  /// agar transaksi lama tetap diperhitungkan.
+  /// Transaksi pinjaman dipisahkan dari pendapatan dan
+  /// pengeluaran rumah tangga, tetapi tetap memengaruhi
+  /// saldo rekening jika rekeningnya dikenal.
+  ///
+  /// Transaksi dengan rekening tidak dikenal tetap dihitung
+  /// dalam total, tetapi tidak dimasukkan ke saldo rekening.
   static FinanceResult process(
     List<TransactionModel> transactions, {
     List<String> accountCodes = const [],
   }) {
-    // Membuat daftar akun secara dinamis.
+    final knownAccounts = _getKnownAccounts(accountCodes);
+
+    // Saldo awal seluruh rekening valid adalah nol.
     final Map<String, double> accounts = {
-      for (final code in accountCodes)
-        if (code.trim().isNotEmpty) code: 0,
+      for (final code in knownAccounts) code: 0,
     };
 
     double totalIncome = 0;
     double totalExpense = 0;
 
+    double loanCashIn = 0;
+    double loanCashOut = 0;
+
     for (final t in transactions) {
-      // Memastikan akun dari transaksi selalu tersedia dalam perhitungan.
-      accounts.putIfAbsent(t.account, () => 0);
+      final type = t.type.trim().toLowerCase();
+      final account = t.account.trim().toLowerCase();
 
-      if (t.type == 'income') {
-        totalIncome += t.amount;
+      final isKnownAccount = knownAccounts.contains(account);
 
-        accounts[t.account] = accounts[t.account]! + t.amount;
-      } else if (t.type == 'expense') {
-        totalExpense += t.amount;
+      if (type == 'income') {
+        // Pisahkan pendapatan biasa dan arus kas pinjaman.
+        if (t.isLoanTransaction) {
+          loanCashIn += t.amount;
+        } else {
+          totalIncome += t.amount;
+        }
 
-        accounts[t.account] = accounts[t.account]! - t.amount;
-      } else if (t.type == 'transfer') {
-        // Transfer negatif berarti uang keluar.
-        // Transfer positif berarti uang masuk.
-        accounts[t.account] = accounts[t.account]! + t.amount;
+        // Hanya rekening yang dikenal yang diperbarui.
+        if (isKnownAccount) {
+          accounts[account] = accounts[account]! + t.amount;
+        }
+      } else if (type == 'expense') {
+        if (t.isLoanTransaction) {
+          loanCashOut += t.amount;
+        } else {
+          totalExpense += t.amount;
+        }
+
+        if (isKnownAccount) {
+          accounts[account] = accounts[account]! - t.amount;
+        }
+      } else if (type == 'transfer') {
+        // Transfer hanya mengubah saldo rekening.
+        if (isKnownAccount) {
+          accounts[account] = accounts[account]! + t.amount;
+        }
       }
     }
 
     return FinanceResult(
       totalIncome: totalIncome,
       totalExpense: totalExpense,
+      loanCashIn: loanCashIn,
+      loanCashOut: loanCashOut,
       accounts: accounts,
     );
   }
 
-  /// Memeriksa apakah transaksi memiliki data yang bermasalah.
-  ///
-  /// Pemeriksaan ini tidak lagi menggunakan daftar akun statis.
-  /// Akun baru dari Supabase dianggap valid selama kodenya tidak kosong.
+  /// Memvalidasi seluruh transaksi.
   static List<FinanceIssue> validateTransactions(
-    List<TransactionModel> transactions,
-  ) {
+    List<TransactionModel> transactions, {
+    List<String> accountCodes = const [],
+  }) {
     final List<FinanceIssue> issues = [];
+
+    final knownAccounts = _getKnownAccounts(accountCodes);
 
     for (final t in transactions) {
       final transactionId = t.id?.toString() ?? 'Tidak diketahui';
 
-      // Memeriksa kode akun.
-      if (t.account.trim().isEmpty) {
+      final account = t.account.trim().toLowerCase();
+      final type = t.type.trim().toLowerCase();
+
+      // Validasi rekening kosong.
+      if (account.isEmpty) {
         issues.add(
           FinanceIssue(
             transactionId: transactionId,
@@ -109,8 +160,17 @@ class FinanceEngine {
           ),
         );
       }
+      // Validasi rekening tidak dikenal.
+      else if (!knownAccounts.contains(account)) {
+        issues.add(
+          FinanceIssue(
+            transactionId: transactionId,
+            message: 'Kode akun "$account" tidak dikenal.',
+          ),
+        );
+      }
 
-      // Memeriksa nominal yang tidak valid.
+      // Validasi nominal tidak valid.
       if (!t.amount.isFinite) {
         issues.add(
           FinanceIssue(
@@ -130,8 +190,8 @@ class FinanceEngine {
         );
       }
 
-      // Pendapatan dan pengeluaran harus menggunakan nominal positif.
-      if ((t.type == 'income' || t.type == 'expense') &&
+      // Income dan expense harus positif.
+      if ((type == 'income' || type == 'expense') &&
           t.amount < 0) {
         issues.add(
           FinanceIssue(
@@ -141,12 +201,24 @@ class FinanceEngine {
         );
       }
 
-      // Memeriksa jenis transaksi.
-      if (!['income', 'expense', 'transfer'].contains(t.type)) {
+      // Validasi jenis transaksi.
+      if (!['income', 'expense', 'transfer'].contains(type)) {
         issues.add(
           FinanceIssue(
             transactionId: transactionId,
-            message: 'Jenis transaksi "${t.type}" tidak dikenal.',
+            message: 'Jenis transaksi "$type" tidak dikenal.',
+          ),
+        );
+      }
+
+      // Validasi role transaksi pinjaman.
+      if (t.isLoanTransaction &&
+          (t.loanTransactionRole == null ||
+              t.loanTransactionRole!.trim().isEmpty)) {
+        issues.add(
+          FinanceIssue(
+            transactionId: transactionId,
+            message: 'Transaksi pinjaman tidak memiliki role.',
           ),
         );
       }

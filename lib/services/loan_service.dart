@@ -278,10 +278,11 @@ class LoanService {
   // CREATE: DATA PINJAMAN DAN JADWAL CICILAN
   // =========================================================
 
+  
   /// Membuat data utang atau piutang beserta jadwal cicilan.
   ///
-  /// Seluruh proses penyimpanan dilakukan oleh satu RPC
-  /// agar data pinjaman dan jadwal cicilan tetap konsisten.
+  /// Pinjaman uang membutuhkan rekening pencairan.
+  /// Pinjaman barang tidak menggunakan rekening pencairan.
   static Future<String> createLoan({
     required String jenis,
     required String nama,
@@ -290,11 +291,18 @@ class LoanService {
     required int tenor,
     required double cicilanPerBulan,
     required DateTime tanggalMulai,
+    required String bentuk,
+    String? akun,
     String? keterangan,
   }) async {
     // Memastikan jenis pinjaman valid.
     if (jenis != 'debt' && jenis != 'receivable') {
       throw Exception('Jenis pinjaman tidak valid.');
+    }
+
+    // Memastikan bentuk pinjaman valid.
+    if (bentuk != 'money' && bentuk != 'goods') {
+      throw Exception('Bentuk pinjaman tidak valid.');
     }
 
     // Memastikan nama pinjaman tidak kosong.
@@ -308,8 +316,8 @@ class LoanService {
     }
 
     // Memastikan tenor valid.
-    if (tenor < 1) {
-      throw Exception('Tenor minimal satu bulan.');
+    if (tenor < 1 || tenor > 32767) {
+      throw Exception('Tenor pinjaman tidak valid.');
     }
 
     // Memastikan cicilan valid.
@@ -327,6 +335,21 @@ class LoanService {
       );
     }
 
+    // Validasi rekening berdasarkan bentuk pinjaman.
+    final String? rekeningPencairan;
+
+    if (bentuk == 'money') {
+      if (akun == null || akun.trim().isEmpty) {
+        throw Exception(
+          'Rekening pencairan wajib dipilih untuk pinjaman uang.',
+        );
+      }
+
+      rekeningPencairan = akun.trim();
+    } else {
+      rekeningPencairan = null;
+    }
+
     // Memanggil fungsi PostgreSQL untuk menyimpan pinjaman.
     final result = await _db.rpc(
       'create_loan_with_installments',
@@ -338,6 +361,8 @@ class LoanService {
         'p_tenor': tenor,
         'p_cicilan_per_bulan': cicilanPerBulan,
         'p_tanggal_mulai': _formatDate(tanggalMulai),
+        'p_bentuk': bentuk,
+        'p_akun': rekeningPencairan,
         'p_keterangan': keterangan?.trim(),
       },
     );
