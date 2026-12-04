@@ -349,6 +349,17 @@ class _TransactionHistoryPageState
             ? '- '
             : '';
 
+    // Format nama peran Owner / Member.
+    final creatorRole = transaction.creatorRole?.trim();
+
+    final roleLabel = creatorRole != null &&
+            creatorRole.isNotEmpty
+        ? ' (${creatorRole[0].toUpperCase()}'
+            '${creatorRole.substring(1).toLowerCase()})'
+        : '';
+
+    final creatorName = transaction.creatorName?.trim();
+
     return Card(
       margin: const EdgeInsets.symmetric(vertical: 4),
       child: ListTile(
@@ -379,6 +390,31 @@ class _TransactionHistoryPageState
               'Akun: ${transaction.account}',
               style: const TextStyle(fontSize: 12),
             ),
+
+            // Identitas pengguna yang pertama kali menginput.
+            if (creatorName != null && creatorName.isNotEmpty)
+              Padding(
+                padding: const EdgeInsets.only(top: 4),
+                child: Row(
+                  children: [
+                    const Icon(
+                      Icons.person_outline,
+                      size: 14,
+                      color: Colors.grey,
+                    ),
+                    const SizedBox(width: 4),
+                    Expanded(
+                      child: Text(
+                        'Diinput oleh: $creatorName$roleLabel',
+                        style: const TextStyle(
+                          fontSize: 11,
+                          color: Colors.grey,
+                        ),
+                      ),
+                    ),
+                  ],
+                ),
+              ),
           ],
         ),
         trailing: Text(

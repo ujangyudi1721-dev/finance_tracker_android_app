@@ -1,4 +1,5 @@
 
+import 'package:flutter/foundation.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
 import 'package:uuid/uuid.dart';
 
@@ -18,11 +19,75 @@ class TransactionService {
   }
 
   /// Query transaksi beserta nama kategori dari tabel master.
-  ///
-  /// Transfer tidak memiliki category_id sehingga relasi kategori
-  /// dapat bernilai null.
   static const String _transactionSelect =
       '*, transaction_categories!transactions_category_household_fkey(nama)';
+
+  /// Memasangkan transaksi dengan nama dan peran pembuatnya.
+  static Future<List<TransactionModel>> _mapRowsToTransactions(
+    List<dynamic> rows,
+    String householdId,
+  ) async {
+    if (rows.isEmpty) return [];
+
+    // Ambil daftar anggota rumah tangga.
+    final memberRows = await _db
+        .from('household_members')
+        .select('user_id, display_name, role')
+        .eq('household_id', householdId);
+
+    // Buat pemetaan berdasarkan user_id.
+    final membersByUserId = <String, Map<String, dynamic>>{};
+
+    for (final member in memberRows) {
+      final data = Map<String, dynamic>.from(member);
+      final userId = data['user_id']?.toString();
+
+      if (userId != null) {
+        membersByUserId[userId] = data;
+      }
+    }
+
+    // DEBUG: Periksa anggota yang berhasil dibaca Flutter.
+    debugPrint(
+      'JUMLAH ANGGOTA TERBACA: ${memberRows.length}',
+    );
+    debugPrint(
+      'DAFTAR ANGGOTA: $membersByUserId',
+    );
+
+    // Pasangkan identitas pembuat dengan setiap transaksi.
+    return rows.map((row) {
+      final transactionData = Map<String, dynamic>.from(row);
+
+      final creatorId = transactionData['created_by']?.toString();
+
+      final creator = creatorId == null
+          ? null
+          : membersByUserId[creatorId];
+
+      transactionData['creator_name'] =
+          creator?['display_name'];
+
+      transactionData['creator_role'] =
+          creator?['role'];
+
+      // DEBUG: Periksa hasil pemetaan setiap transaksi.
+      debugPrint(
+        'TRANSAKSI ID: ${transactionData['id']}',
+      );
+      debugPrint(
+        'CREATED BY: $creatorId',
+      );
+      debugPrint(
+        'CREATOR NAME: ${transactionData['creator_name']}',
+      );
+      debugPrint(
+        'CREATOR ROLE: ${transactionData['creator_role']}',
+      );
+
+      return TransactionModel.fromMap(transactionData);
+    }).toList();
+  }
 
   /// Mengambil identitas rumah tangga dan pengguna yang sedang login.
   static Future<Map<String, String>> _getHouseholdContext() async {
@@ -45,9 +110,6 @@ class TransactionService {
   }
 
   /// Memastikan kategori sesuai dengan rumah tangga dan jenis transaksi.
-  ///
-  /// Kategori nonaktif hanya boleh dipertahankan ketika mengedit
-  /// transaksi yang sebelumnya memang menggunakan kategori tersebut.
   static Future<void> _validateCategory({
     required String categoryId,
     required String type,
@@ -120,8 +182,8 @@ class TransactionService {
   // READ
   // ==========================================================================
 
-  /// Mengambil transaksi rumah tangga beserta nama kategori master.
-  /// Dimulai dari tanggal terbaru.
+  /// Mengambil transaksi rumah tangga beserta nama kategori
+  /// dan identitas pembuat transaksi.
   static Future<List<TransactionModel>> getTransactions({
     int? limit,
   }) async {
@@ -134,9 +196,14 @@ class TransactionService {
         .order('tanggal', ascending: false)
         .order('id', ascending: false);
 
-    final rows = limit == null ? await query : await query.limit(limit);
+    final rows = limit == null
+        ? await query
+        : await query.limit(limit);
 
-    return rows.map((row) => TransactionModel.fromMap(row)).toList();
+    return _mapRowsToTransactions(
+      rows,
+      context['household_id']!,
+    );
   }
 
   /// Mengambil seluruh transaksi rumah tangga secara bertahap.
@@ -144,7 +211,8 @@ class TransactionService {
     const pageSize = 1000;
 
     final context = await _getHouseholdContext();
-    final List<TransactionModel> all = [];
+
+    final List<dynamic> allRows = [];
 
     var from = 0;
 
@@ -161,18 +229,18 @@ class TransactionService {
         break;
       }
 
-      all.addAll(rows.map((row) => TransactionModel.fromMap(row)));
+      allRows.addAll(rows);
 
       from += rows.length;
     }
 
-    return all;
+    return _mapRowsToTransactions(
+      allRows,
+      context['household_id']!,
+    );
   }
 
   /// Mengambil kategori transaksi yang pernah digunakan.
-  ///
-  /// Dipertahankan untuk kompatibilitas dengan pemanggil lama.
-  /// Formulir transaksi baru menggunakan TransactionCategoryService.
   static Future<List<String>> getCategories() async {
     final context = await _getHouseholdContext();
 
@@ -225,8 +293,6 @@ class TransactionService {
   }
 
   /// Menyimpan transfer sebagai dua baris transaksi.
-  ///
-  /// Kedua baris memiliki transfer_group_id yang sama.
   static Future<void> createTransfer({
     required DateTime date,
     required String fromAccount,
@@ -290,7 +356,6 @@ class TransactionService {
     final context = await _getHouseholdContext();
     final householdId = context['household_id']!;
 
-    // Memastikan transaksi memang ada dan mengambil kategori sebelumnya.
     final existingRows = await _db
         .from('transactions')
         .select('id, category_id')
@@ -304,7 +369,8 @@ class TransactionService {
       );
     }
 
-    final previousCategoryId = existingRows['category_id']?.toString();
+    final previousCategoryId =
+        existingRows['category_id']?.toString();
 
     await _validateCategory(
       categoryId: transaction.categoryId ?? '',
@@ -338,139 +404,131 @@ class TransactionService {
   // ==========================================================================
 
   /// Menghapus satu transaksi biasa dari rumah tangga pengguna.
-static Future<void> deleteTransaction(dynamic id) async {
-  final context = await _getHouseholdContext();
-  final householdId = context['household_id']!;
+  static Future<void> deleteTransaction(dynamic id) async {
+    final context = await _getHouseholdContext();
+    final householdId = context['household_id']!;
 
-  // Periksa transaksi sebelum menghapus.
-  final existing = await _db
-      .from('transactions')
-      .select('id, tipe')
-      .eq('id', id)
-      .eq('household_id', householdId)
-      .maybeSingle();
+    final existing = await _db
+        .from('transactions')
+        .select('id, tipe')
+        .eq('id', id)
+        .eq('household_id', householdId)
+        .maybeSingle();
 
-  if (existing == null) {
-    throw Exception('Transaksi tidak ditemukan.');
+    if (existing == null) {
+      throw Exception('Transaksi tidak ditemukan.');
+    }
+
+    if (existing['tipe'] == 'transfer') {
+      throw Exception(
+        'Transaksi transfer harus dihapus melalui fitur hapus transfer.',
+      );
+    }
+
+    final rows = await _db
+        .from('transactions')
+        .delete()
+        .eq('id', id)
+        .eq('household_id', householdId)
+        .select();
+
+    if (rows.isEmpty) {
+      throw Exception(
+        'Tidak ada data yang dihapus. Periksa transaksi dan izin akses.',
+      );
+    }
   }
-
-  // Transfer wajib dihapus melalui deleteTransfer().
-  if (existing['tipe'] == 'transfer') {
-    throw Exception(
-      'Transaksi transfer harus dihapus melalui fitur hapus transfer.',
-    );
-  }
-
-  final rows = await _db
-      .from('transactions')
-      .delete()
-      .eq('id', id)
-      .eq('household_id', householdId)
-      .select();
-
-  if (rows.isEmpty) {
-    throw Exception(
-      'Tidak ada data yang dihapus. Periksa transaksi dan izin akses.',
-    );
-  }
-}
 
   /// Menghapus kedua baris transfer berdasarkan UUID kelompok.
-static Future<void> deleteTransfer(
-  TransactionModel transaction,
-) async {
-  final context = await _getHouseholdContext();
-  final householdId = context['household_id']!;
+  static Future<void> deleteTransfer(
+    TransactionModel transaction,
+  ) async {
+    final context = await _getHouseholdContext();
+    final householdId = context['household_id']!;
 
-  // Cari transfer yang dipilih.
-  final currentRows = await _db
-      .from('transactions')
-      .select('transfer_group_id')
-      .eq('id', transaction.id)
-      .eq('household_id', householdId)
-      .eq('tipe', 'transfer')
-      .limit(1);
+    final currentRows = await _db
+        .from('transactions')
+        .select('transfer_group_id')
+        .eq('id', transaction.id)
+        .eq('household_id', householdId)
+        .eq('tipe', 'transfer')
+        .limit(1);
 
-  if (currentRows.isEmpty) {
-    throw Exception('Transaksi transfer tidak ditemukan.');
+    if (currentRows.isEmpty) {
+      throw Exception('Transaksi transfer tidak ditemukan.');
+    }
+
+    final groupId = currentRows.first['transfer_group_id'];
+
+    if (groupId == null) {
+      throw Exception(
+        'Transfer tidak memiliki ID kelompok.',
+      );
+    }
+
+    final pairRows = await _db
+        .from('transactions')
+        .select(
+          'id, tipe, jumlah, akun, tanggal, created_by',
+        )
+        .eq('household_id', householdId)
+        .eq('transfer_group_id', groupId);
+
+    if (pairRows.length != 2) {
+      throw Exception(
+        'Pasangan transfer tidak lengkap. '
+        'Penghapusan dibatalkan demi keamanan data.',
+      );
+    }
+
+    if (pairRows.any((row) => row['tipe'] != 'transfer')) {
+      throw Exception('Data kelompok transfer tidak valid.');
+    }
+
+    final amounts = pairRows
+        .map((row) => num.tryParse(row['jumlah'].toString()))
+        .toList();
+
+    if (amounts.any((amount) => amount == null)) {
+      throw Exception('Nominal transfer tidak valid.');
+    }
+
+    final negativeCount =
+        amounts.where((amount) => amount! < 0).length;
+
+    final positiveCount =
+        amounts.where((amount) => amount! > 0).length;
+
+    if (negativeCount != 1 || positiveCount != 1) {
+      throw Exception('Pasangan nominal transfer tidak valid.');
+    }
+
+    final accounts = pairRows
+        .map((row) => row['akun']?.toString().trim())
+        .toSet();
+
+    if (accounts.length != 2 ||
+        accounts.contains(null) ||
+        accounts.contains('')) {
+      throw Exception('Rekening transfer tidak valid.');
+    }
+
+    if (pairRows[0]['tanggal'] != pairRows[1]['tanggal'] ||
+        pairRows[0]['created_by'] != pairRows[1]['created_by']) {
+      throw Exception('Identitas pasangan transfer tidak sesuai.');
+    }
+
+    final deletedRows = await _db
+        .from('transactions')
+        .delete()
+        .eq('household_id', householdId)
+        .eq('transfer_group_id', groupId)
+        .select();
+
+    if (deletedRows.length != 2) {
+      throw Exception(
+        'Penghapusan pasangan transfer tidak berhasil.',
+      );
+    }
   }
-
-  final groupId = currentRows.first['transfer_group_id'];
-
-  if (groupId == null) {
-    throw Exception(
-      'Transfer tidak memiliki ID kelompok.',
-    );
-  }
-
-  // Periksa kedua baris sebelum penghapusan.
-  final pairRows = await _db
-      .from('transactions')
-      .select(
-        'id, tipe, jumlah, akun, tanggal, created_by',
-      )
-      .eq('household_id', householdId)
-      .eq('transfer_group_id', groupId);
-
-  if (pairRows.length != 2) {
-    throw Exception(
-      'Pasangan transfer tidak lengkap. '
-      'Penghapusan dibatalkan demi keamanan data.',
-    );
-  }
-
-  // Pastikan keduanya benar-benar transaksi transfer.
-  if (pairRows.any((row) => row['tipe'] != 'transfer')) {
-    throw Exception('Data kelompok transfer tidak valid.');
-  }
-
-  // Pastikan satu nominal negatif dan satu positif.
-  final amounts = pairRows
-      .map((row) => num.tryParse(row['jumlah'].toString()))
-      .toList();
-
-  if (amounts.any((amount) => amount == null)) {
-    throw Exception('Nominal transfer tidak valid.');
-  }
-
-  final negativeCount =
-      amounts.where((amount) => amount! < 0).length;
-
-  final positiveCount =
-      amounts.where((amount) => amount! > 0).length;
-
-  if (negativeCount != 1 || positiveCount != 1) {
-    throw Exception('Pasangan nominal transfer tidak valid.');
-  }
-
-  // Pastikan rekening asal dan tujuan berbeda.
-  final accounts = pairRows
-      .map((row) => row['akun']?.toString().trim())
-      .toSet();
-
-  if (accounts.length != 2 || accounts.contains(null) ||
-      accounts.contains('')) {
-    throw Exception('Rekening transfer tidak valid.');
-  }
-
-  // Pastikan tanggal dan pembuatnya sama.
-  if (pairRows[0]['tanggal'] != pairRows[1]['tanggal'] ||
-      pairRows[0]['created_by'] != pairRows[1]['created_by']) {
-    throw Exception('Identitas pasangan transfer tidak sesuai.');
-  }
-
-  // Hapus kedua baris dalam satu operasi database.
-  final deletedRows = await _db
-      .from('transactions')
-      .delete()
-      .eq('household_id', householdId)
-      .eq('transfer_group_id', groupId)
-      .select();
-
-  if (deletedRows.length != 2) {
-    throw Exception(
-      'Penghapusan pasangan transfer tidak berhasil.',
-    );
-  }
-}
 }

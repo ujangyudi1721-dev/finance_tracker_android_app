@@ -13,6 +13,11 @@ class TransactionModel {
   final String? loanId;
   final String? loanTransactionRole;
 
+  // Identitas pengguna yang pertama kali membuat transaksi.
+  final String? createdBy;
+  final String? creatorName;
+  final String? creatorRole;
+
   const TransactionModel({
     required this.id,
     required this.date,
@@ -24,6 +29,9 @@ class TransactionModel {
     required this.note,
     this.loanId,
     this.loanTransactionRole,
+    this.createdBy,
+    this.creatorName,
+    this.creatorRole,
   });
 
   /// Menandai transaksi yang merupakan bagian dari arus kas pinjaman.
@@ -58,6 +66,11 @@ class TransactionModel {
       loanId: map['loan_id']?.toString(),
       loanTransactionRole:
           map['loan_transaction_role']?.toString(),
+
+      // Identitas pembuat transaksi.
+      createdBy: map['created_by']?.toString(),
+      creatorName: map['creator_name']?.toString(),
+      creatorRole: map['creator_role']?.toString(),
     );
   }
 

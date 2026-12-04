@@ -56,6 +56,8 @@ class _HomePageState extends State<HomePage> {
       ),
     );
 
+    if (!mounted) return;
+
     await _refresh();
   }
 
@@ -173,11 +175,13 @@ class _HomePageState extends State<HomePage> {
       return note;
     }
 
-    return t.category.isNotEmpty ? t.category : 'Tanpa keterangan';
+    return t.category.isNotEmpty
+        ? t.category
+        : 'Tanpa keterangan';
   }
 
   /// Menyusun informasi kategori, rekening, dan tanggal.
-  String _subtitleOf(TransactionModel t) {
+  Widget _subtitleOf(TransactionModel t) {
     final category = t.category.trim().isEmpty
         ? 'Tanpa kategori'
         : t.category.trim();
@@ -186,8 +190,90 @@ class _HomePageState extends State<HomePage> {
 
     final date = DateFormat('d MMM y', 'id_ID').format(t.date);
 
-    return '${_typeLabel(t.type)} • $category\n'
-        '$account • $date';
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      mainAxisSize: MainAxisSize.min,
+      children: [
+        Text(
+          '${_typeLabel(t.type)} • $category',
+          maxLines: 1,
+          overflow: TextOverflow.ellipsis,
+        ),
+        const SizedBox(height: 3),
+        Row(
+          children: [
+            const Icon(
+              Icons.account_balance_wallet_outlined,
+              size: 13,
+              color: Colors.grey,
+            ),
+            const SizedBox(width: 4),
+            Expanded(
+              child: Text(
+                account,
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
+                style: const TextStyle(
+                  fontSize: 12,
+                  color: Colors.grey,
+                ),
+              ),
+            ),
+          ],
+        ),
+        const SizedBox(height: 2),
+        Text(
+          date,
+          style: const TextStyle(
+            fontSize: 12,
+            color: Colors.grey,
+          ),
+        ),
+      ],
+    );
+  }
+
+  /// Menampilkan identitas pembuat transaksi.
+  Widget _buildCreatorInfo(TransactionModel t) {
+    final creatorName = t.creatorName?.trim();
+
+    // Transaksi lama yang belum memiliki identitas pembuat.
+    if (creatorName == null || creatorName.isEmpty) {
+      return const SizedBox.shrink();
+    }
+
+    final creatorRole = t.creatorRole?.trim();
+
+    final roleLabel = creatorRole != null &&
+            creatorRole.isNotEmpty
+        ? ' (${creatorRole[0].toUpperCase()}'
+            '${creatorRole.substring(1).toLowerCase()})'
+        : '';
+
+    return Padding(
+      padding: const EdgeInsets.only(top: 4),
+      child: Row(
+        children: [
+          const Icon(
+            Icons.person_outline,
+            size: 14,
+            color: Colors.grey,
+          ),
+          const SizedBox(width: 4),
+          Expanded(
+            child: Text(
+              'Diinput oleh: $creatorName$roleLabel',
+              style: const TextStyle(
+                fontSize: 11,
+                color: Colors.grey,
+              ),
+              maxLines: 1,
+              overflow: TextOverflow.ellipsis,
+            ),
+          ),
+        ],
+      ),
+    );
   }
 
   @override
@@ -265,7 +351,7 @@ class _HomePageState extends State<HomePage> {
                 return ListTile(
                   contentPadding: const EdgeInsets.symmetric(
                     horizontal: 16,
-                    vertical: 4,
+                    vertical: 6,
                   ),
                   leading: CircleAvatar(
                     backgroundColor: color.shade100,
@@ -282,13 +368,17 @@ class _HomePageState extends State<HomePage> {
                       fontWeight: FontWeight.w600,
                     ),
                   ),
-                  subtitle: Text(
-                    _subtitleOf(t),
-                    maxLines: 2,
-                    overflow: TextOverflow.ellipsis,
+                  subtitle: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      _subtitleOf(t),
+                      _buildCreatorInfo(t),
+                    ],
                   ),
                   trailing: Text(
                     _amountText(t),
+                    textAlign: TextAlign.end,
                     style: TextStyle(
                       fontWeight: FontWeight.bold,
                       color: color.shade700,
