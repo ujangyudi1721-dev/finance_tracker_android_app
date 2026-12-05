@@ -1,5 +1,7 @@
 
-/// Data laporan pengeluaran per kategori.
+import 'loan_budget_model.dart';
+
+/// Data laporan pengeluaran per kategori kebutuhan rumah tangga.
 class ReportCategoryModel {
   final String categoryId;
   final String categoryName;
@@ -13,52 +15,75 @@ class ReportCategoryModel {
     required this.actualAmount,
   });
 
-  /// Sisa anggaran kategori.
   double get remainingAmount => budgetAmount - actualAmount;
 
-  /// Persentase penggunaan anggaran.
   double get usagePercentage {
     if (budgetAmount <= 0) return 0;
     return (actualAmount / budgetAmount) * 100;
   }
 
-  /// Apakah kategori sudah memiliki anggaran?
   bool get isBudgeted => budgetAmount > 0;
 
-  /// Apakah pengeluaran melampaui anggaran?
   bool get isOverBudget => isBudgeted && actualAmount > budgetAmount;
 
-  /// Apakah anggaran sudah mencapai batas?
   bool get isAtLimit => isBudgeted && actualAmount >= budgetAmount;
 }
 
-/// Data ringkasan pengeluaran bulanan untuk grafik.
+/// Data tren pengeluaran dan anggaran bulanan.
 class MonthlyTrendModel {
   final DateTime period;
   final double totalExpense;
   final double totalBudget;
 
+  // Rincian anggaran dan pengeluaran cicilan utang.
+  final double totalLoanBudget;
+  final double totalLoanExpense;
+
   const MonthlyTrendModel({
     required this.period,
     required this.totalExpense,
     required this.totalBudget,
+    this.totalLoanBudget = 0,
+    this.totalLoanExpense = 0,
   });
+
+  // Anggaran kebutuhan rumah tangga.
+  double get householdBudget => totalBudget - totalLoanBudget;
+
+  // Pengeluaran selain cicilan utang.
+  double get householdExpense => totalExpense - totalLoanExpense;
 }
 
 /// Data lengkap laporan keuangan bulanan.
 class MonthlyReportModel {
   final DateTime period;
 
+  /// Total gabungan anggaran kebutuhan dan cicilan utang.
   final double totalBudget;
 
-  /// Total seluruh pengeluaran, termasuk kategori tanpa anggaran.
+  /// Total seluruh pengeluaran bersih, termasuk cicilan utang.
   final double totalActual;
 
-  /// Pengeluaran yang hanya berasal dari kategori beranggaran.
+  /// Pengeluaran pada kategori kebutuhan yang memiliki anggaran.
   final double budgetedActual;
 
-  /// Sisa anggaran setelah dikurangi realisasi kategori beranggaran.
+  /// Sisa total anggaran setelah dikurangi realisasi beranggaran.
   final double remainingBudget;
+
+  /// Total anggaran kebutuhan rumah tangga.
+  final double totalHouseholdBudget;
+
+  /// Total anggaran cicilan utang.
+  final double totalLoanBudget;
+
+  /// Pengeluaran kebutuhan rumah tangga.
+  final double householdActual;
+
+  /// Pembayaran cicilan utang bersih setelah pembalikan.
+  final double loanActual;
+
+  /// Daftar rincian anggaran cicilan berdasarkan pinjaman.
+  final List<LoanBudgetModel> loanBudgets;
 
   final List<ReportCategoryModel> categories;
   final List<MonthlyTrendModel> monthlyTrend;
@@ -71,12 +96,31 @@ class MonthlyReportModel {
     required this.remainingBudget,
     required this.categories,
     required this.monthlyTrend,
+    this.totalHouseholdBudget = 0,
+    this.totalLoanBudget = 0,
+    this.householdActual = 0,
+    this.loanActual = 0,
+    this.loanBudgets = const [],
   });
 
-  /// Persentase penggunaan total anggaran.
+  /// Persentase penggunaan seluruh anggaran.
   double get usagePercentage {
     if (totalBudget <= 0) return 0;
     return (budgetedActual / totalBudget) * 100;
+  }
+
+  /// Sisa anggaran kebutuhan rumah tangga.
+  double get householdRemainingBudget {
+    return totalHouseholdBudget -
+        categories.fold<double>(
+          0,
+          (total, item) => total + item.actualAmount,
+        );
+  }
+
+  /// Sisa anggaran cicilan utang.
+  double get loanRemainingBudget {
+    return totalLoanBudget - loanActual;
   }
 
   /// Daftar kategori dengan pengeluaran terbesar.

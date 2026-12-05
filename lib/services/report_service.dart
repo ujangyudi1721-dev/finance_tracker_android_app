@@ -1,6 +1,7 @@
 
 import 'package:supabase_flutter/supabase_flutter.dart';
 
+import '../models/loan_budget_model.dart';
 import '../models/monthly_report_model.dart';
 import 'household_service.dart';
 
@@ -20,19 +21,25 @@ class ReportService {
     final householdId = household['id'] as String;
 
     final selectedMonth = DateTime(period.year, period.month);
+    final selectedMonthKey = _monthKey(selectedMonth);
+
     final trendStart = DateTime(
       selectedMonth.year,
       selectedMonth.month - 5,
       1,
     );
+
     final nextMonth = DateTime(
       selectedMonth.year,
       selectedMonth.month + 1,
       1,
     );
 
+    final trendStartString = _formatDate(trendStart);
+    final nextMonthString = _formatDate(nextMonth);
+
     // =========================================================
-    // 1. AMBIL DATA ANGGARAN ENAM BULAN TERAKHIR
+    // 1. ANGGARAN KEBUTUHAN RUMAH TANGGA
     // =========================================================
 
     final budgetRows = await _db
@@ -42,10 +49,10 @@ class ReportService {
           'transaction_categories!budgets_category_household_fkey(nama)',
         )
         .eq('household_id', householdId)
-        .gte('periode', _formatDate(trendStart))
-        .lt('periode', _formatDate(nextMonth));
+        .gte('periode', trendStartString)
+        .lt('periode', nextMonthString);
 
-    final Map<String, double> monthlyBudgets = {};
+    final Map<String, double> monthlyHouseholdBudgets = {};
     final Map<String, double> selectedBudgets = {};
     final Map<String, String> selectedBudgetCategoryNames = {};
 
@@ -58,15 +65,14 @@ class ReportService {
 
       final amount = _toDouble(row['jumlah_anggaran']);
       final budgetPeriod = DateTime.parse(row['periode'].toString());
-
       final key = _monthKey(budgetPeriod);
 
-      monthlyBudgets[key] = (monthlyBudgets[key] ?? 0) + amount;
+      monthlyHouseholdBudgets[key] =
+          (monthlyHouseholdBudgets[key] ?? 0) + amount;
 
-      if (key == _monthKey(selectedMonth)) {
+      if (key == selectedMonthKey) {
         selectedBudgets[categoryId] = amount;
 
-        // Ambil nama kategori dari tabel master kategori.
         final relation = row['transaction_categories'];
 
         if (relation is Map) {
@@ -77,10 +83,56 @@ class ReportService {
     }
 
     // =========================================================
-    // 2. AMBIL TRANSAKSI PENGELUARAN ENAM BULAN TERAKHIR
+    // 2. ANGGARAN CICILAN UTANG
     // =========================================================
 
-    final Map<String, double> monthlyExpenses = {};
+    final loanBudgetRows = await _db
+        .from('loan_budgets')
+        .select('''
+          id,
+          household_id,
+          loan_id,
+          periode,
+          jumlah_anggaran,
+          is_manual_override,
+          updated_at,
+          loans!loan_budgets_loan_id_fkey (
+            nama,
+            pihak_terkait,
+            status
+          )
+        ''')
+        .eq('household_id', householdId)
+        .gte('periode', trendStartString)
+        .lt('periode', nextMonthString);
+
+    final Map<String, double> monthlyLoanBudgets = {};
+    final List<LoanBudgetModel> selectedLoanBudgets = [];
+
+    for (final row in loanBudgetRows) {
+      final amount = _toDouble(row['jumlah_anggaran']);
+      final budgetPeriod = DateTime.parse(row['periode'].toString());
+      final key = _monthKey(budgetPeriod);
+
+      monthlyLoanBudgets[key] =
+          (monthlyLoanBudgets[key] ?? 0) + amount;
+
+      if (key == selectedMonthKey) {
+        selectedLoanBudgets.add(
+          LoanBudgetModel.fromMap(
+            Map<String, dynamic>.from(row),
+          ),
+        );
+      }
+    }
+
+    // =========================================================
+    // 3. TRANSAKSI PENGELUARAN ENAM BULAN
+    // =========================================================
+
+    final Map<String, double> monthlyHouseholdExpenses = {};
+    final Map<String, double> monthlyLoanExpenses = {};
+
     final Map<String, _CategoryAccumulator> categoryTotals = {};
 
     int offset = 0;
@@ -89,13 +141,18 @@ class ReportService {
     while (true) {
       final transactionRows = await _db
           .from('transactions')
-          .select(
-            'tanggal, category_id, kategori, jumlah',
-          )
+          .select('''
+            tanggal,
+            tipe,
+            category_id,
+            kategori,
+            jumlah,
+            loan_transaction_role
+          ''')
           .eq('household_id', householdId)
           .eq('tipe', 'expense')
-          .gte('tanggal', _formatDate(trendStart))
-          .lt('tanggal', _formatDate(nextMonth))
+          .gte('tanggal', trendStartString)
+          .lt('tanggal', nextMonthString)
           .order('tanggal')
           .range(offset, offset + pageSize - 1);
 
@@ -105,21 +162,30 @@ class ReportService {
 
       for (final row in transactionRows) {
         final date = DateTime.parse(row['tanggal'].toString());
-
         final amount = _toDouble(row['jumlah']);
-
         final monthKey = _monthKey(date);
 
-        monthlyExpenses[monthKey] =
-            (monthlyExpenses[monthKey] ?? 0) + amount;
+        final loanRole = row['loan_transaction_role']?.toString();
 
-        // Hanya transaksi pada bulan yang dipilih
-        // dimasukkan ke rincian kategori laporan.
-        if (monthKey != _monthKey(selectedMonth)) {
+        // Pembayaran cicilan utang dipisahkan dari kebutuhan.
+        if (loanRole == 'debt_payment') {
+          monthlyLoanExpenses[monthKey] =
+              (monthlyLoanExpenses[monthKey] ?? 0) + amount;
+
+          continue;
+        }
+
+        // Pengeluaran selain pembayaran cicilan.
+        monthlyHouseholdExpenses[monthKey] =
+            (monthlyHouseholdExpenses[monthKey] ?? 0) + amount;
+
+        // Rincian kategori hanya untuk bulan terpilih.
+        if (monthKey != selectedMonthKey) {
           continue;
         }
 
         final rawCategoryId = row['category_id']?.toString();
+
         final categoryName =
             (row['kategori'] as String? ?? 'Tanpa kategori').trim();
 
@@ -149,17 +215,54 @@ class ReportService {
     }
 
     // =========================================================
-    // 3. MASUKKAN DATA ANGGARAN KE RINCIAN KATEGORI
+    // 4. TRANSAKSI PEMBALIKAN PEMBAYARAN CICILAN
+    // =========================================================
+
+    offset = 0;
+
+    while (true) {
+      final reversalRows = await _db
+          .from('transactions')
+          .select('tanggal, jumlah')
+          .eq('household_id', householdId)
+          .eq('tipe', 'income')
+          .eq('loan_transaction_role', 'debt_payment_reversal')
+          .gte('tanggal', trendStartString)
+          .lt('tanggal', nextMonthString)
+          .order('tanggal')
+          .range(offset, offset + pageSize - 1);
+
+      if (reversalRows.isEmpty) {
+        break;
+      }
+
+      for (final row in reversalRows) {
+        final date = DateTime.parse(row['tanggal'].toString());
+        final amount = _toDouble(row['jumlah']);
+        final monthKey = _monthKey(date);
+
+        // Pembalikan mengurangi realisasi cicilan
+        // pada bulan terjadinya pembalikan.
+        monthlyLoanExpenses[monthKey] =
+            (monthlyLoanExpenses[monthKey] ?? 0) - amount;
+      }
+
+      if (reversalRows.length < pageSize) {
+        break;
+      }
+
+      offset += pageSize;
+    }
+
+    // =========================================================
+    // 5. MASUKKAN ANGGARAN KE RINCIAN KATEGORI
     // =========================================================
 
     for (final entry in selectedBudgets.entries) {
       final categoryId = entry.key;
       final budgetAmount = entry.value;
 
-      final categoryKey = _categoryKey(
-        categoryId,
-        '',
-      );
+      final categoryKey = _categoryKey(categoryId, '');
 
       final categoryName =
           selectedBudgetCategoryNames[categoryId] ??
@@ -175,7 +278,6 @@ class ReportService {
 
       accumulator.budgetAmount = budgetAmount;
 
-      // Jika nama dari transaksi kosong, gunakan nama master kategori.
       if (accumulator.categoryName.isEmpty ||
           accumulator.categoryName == 'Tanpa kategori') {
         accumulator.categoryName = categoryName;
@@ -183,7 +285,7 @@ class ReportService {
     }
 
     // =========================================================
-    // 4. BENTUK DAFTAR KATEGORI LAPORAN
+    // 6. BENTUK DAFTAR KATEGORI
     // =========================================================
 
     final categories = categoryTotals.values.map((item) {
@@ -195,23 +297,30 @@ class ReportService {
       );
     }).toList();
 
-    // Urutkan berdasarkan pengeluaran terbesar.
     categories.sort(
       (a, b) => b.actualAmount.compareTo(a.actualAmount),
     );
 
     // =========================================================
-    // 5. HITUNG RINGKASAN BULAN TERPILIH
+    // 7. HITUNG RINGKASAN BULAN TERPILIH
     // =========================================================
 
-    final totalBudget = selectedBudgets.values.fold<double>(
+    final totalHouseholdBudget = selectedBudgets.values.fold<double>(
       0,
       (total, amount) => total + amount,
     );
 
-    final totalActual = monthlyExpenses[
-            _monthKey(selectedMonth)] ??
-        0;
+    final totalLoanBudget = monthlyLoanBudgets[selectedMonthKey] ?? 0;
+
+    final totalBudget = totalHouseholdBudget + totalLoanBudget;
+
+    final householdActual =
+        monthlyHouseholdExpenses[selectedMonthKey] ?? 0;
+
+    final loanActual =
+        monthlyLoanExpenses[selectedMonthKey] ?? 0;
+
+    final totalActual = householdActual + loanActual;
 
     final budgetedActual = categories
         .where((category) => category.isBudgeted)
@@ -220,10 +329,13 @@ class ReportService {
           (total, category) => total + category.actualAmount,
         );
 
-    final remainingBudget = totalBudget - budgetedActual;
+    // Sisa anggaran memperhitungkan realisasi kategori beranggaran
+    // dan realisasi pembayaran cicilan.
+    final remainingBudget =
+        totalBudget - budgetedActual - loanActual;
 
     // =========================================================
-    // 6. BENTUK TREN ENAM BULAN
+    // 8. BENTUK TREN ENAM BULAN
     // =========================================================
 
     final List<MonthlyTrendModel> monthlyTrend = [];
@@ -237,17 +349,31 @@ class ReportService {
 
       final key = _monthKey(month);
 
+      final householdBudget =
+          monthlyHouseholdBudgets[key] ?? 0;
+
+      final loanBudget =
+          monthlyLoanBudgets[key] ?? 0;
+
+      final householdExpense =
+          monthlyHouseholdExpenses[key] ?? 0;
+
+      final loanExpense =
+          monthlyLoanExpenses[key] ?? 0;
+
       monthlyTrend.add(
         MonthlyTrendModel(
           period: month,
-          totalExpense: monthlyExpenses[key] ?? 0,
-          totalBudget: monthlyBudgets[key] ?? 0,
+          totalExpense: householdExpense + loanExpense,
+          totalBudget: householdBudget + loanBudget,
+          totalLoanBudget: loanBudget,
+          totalLoanExpense: loanExpense,
         ),
       );
     }
 
     // =========================================================
-    // 7. KEMBALIKAN LAPORAN
+    // 9. KEMBALIKAN LAPORAN
     // =========================================================
 
     return MonthlyReportModel(
@@ -256,6 +382,11 @@ class ReportService {
       totalActual: totalActual,
       budgetedActual: budgetedActual,
       remainingBudget: remainingBudget,
+      totalHouseholdBudget: totalHouseholdBudget,
+      totalLoanBudget: totalLoanBudget,
+      householdActual: householdActual,
+      loanActual: loanActual,
+      loanBudgets: selectedLoanBudgets,
       categories: categories,
       monthlyTrend: monthlyTrend,
     );

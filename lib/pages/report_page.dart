@@ -139,6 +139,7 @@ class _ReportPageState extends State<ReportPage> {
                 fontWeight: FontWeight.bold,
               ),
             ),
+
             const SizedBox(height: 18),
 
             _buildSummaryItem(
@@ -148,7 +149,25 @@ class _ReportPageState extends State<ReportPage> {
               color: theme.colorScheme.primary,
             ),
 
-            const SizedBox(height: 16),
+            const SizedBox(height: 14),
+
+            _buildSummaryItem(
+              label: 'Anggaran Kebutuhan',
+              amount: report.totalHouseholdBudget,
+              icon: Icons.home_outlined,
+              color: theme.colorScheme.primary,
+            ),
+
+            const SizedBox(height: 14),
+
+            _buildSummaryItem(
+              label: 'Anggaran Cicilan',
+              amount: report.totalLoanBudget,
+              icon: Icons.account_balance_outlined,
+              color: Colors.orange.shade800,
+            ),
+
+            const Divider(height: 28),
 
             _buildSummaryItem(
               label: 'Total Pengeluaran',
@@ -157,7 +176,25 @@ class _ReportPageState extends State<ReportPage> {
               color: theme.colorScheme.tertiary,
             ),
 
-            const SizedBox(height: 16),
+            const SizedBox(height: 14),
+
+            _buildSummaryItem(
+              label: 'Pengeluaran Kebutuhan',
+              amount: report.householdActual,
+              icon: Icons.shopping_basket_outlined,
+              color: theme.colorScheme.primary,
+            ),
+
+            const SizedBox(height: 14),
+
+            _buildSummaryItem(
+              label: 'Pembayaran Cicilan Bersih',
+              amount: report.loanActual,
+              icon: Icons.payments_outlined,
+              color: Colors.orange.shade800,
+            ),
+
+            const SizedBox(height: 14),
 
             _buildSummaryItem(
               label: 'Realisasi Kategori Beranggaran',
@@ -245,12 +282,13 @@ class _ReportPageState extends State<ReportPage> {
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
             const Text(
-              'Penggunaan Anggaran',
+              'Penggunaan Anggaran Kebutuhan',
               style: TextStyle(
                 fontWeight: FontWeight.bold,
                 fontSize: 15,
               ),
             ),
+
             const SizedBox(height: 16),
 
             Row(
@@ -265,7 +303,7 @@ class _ReportPageState extends State<ReportPage> {
                   ),
                 ),
                 Text(
-                  report.totalBudget <= 0
+                  report.totalHouseholdBudget <= 0
                       ? 'Belum ada anggaran'
                       : percentage > 100
                           ? 'Melebihi batas'
@@ -299,10 +337,227 @@ class _ReportPageState extends State<ReportPage> {
             const SizedBox(height: 12),
 
             Text(
-              'Perhitungan hanya mencakup pengeluaran '
-              'kategori yang sudah memiliki anggaran.',
+              'Perhitungan ini hanya mencakup kategori kebutuhan '
+              'yang sudah memiliki anggaran. Anggaran cicilan '
+              'dihitung secara terpisah.',
               style: TextStyle(
                 fontSize: 11,
+                color: theme.colorScheme.onSurfaceVariant,
+              ),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+
+  // =========================================================
+  // LOAN BUDGET
+  // =========================================================
+
+  Widget _buildLoanBudgetSection() {
+    final report = _report!;
+    final theme = Theme.of(context);
+
+    final loanBudgets = report.loanBudgets;
+    final remaining = report.loanRemainingBudget;
+
+    final remainingColor = remaining < 0
+        ? theme.colorScheme.error
+        : Colors.green.shade700;
+
+    return Card(
+      child: Padding(
+        padding: const EdgeInsets.all(16),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            const Row(
+              children: [
+                Icon(Icons.account_balance_outlined),
+                SizedBox(width: 9),
+                Expanded(
+                  child: Text(
+                    'Anggaran Cicilan Utang',
+                    style: TextStyle(
+                      fontSize: 15,
+                      fontWeight: FontWeight.bold,
+                    ),
+                  ),
+                ),
+              ],
+            ),
+
+            const SizedBox(height: 16),
+
+            _buildSummaryItem(
+              label: 'Total Anggaran Cicilan',
+              amount: report.totalLoanBudget,
+              icon: Icons.event_note_outlined,
+              color: theme.colorScheme.primary,
+            ),
+
+            const SizedBox(height: 13),
+
+            _buildSummaryItem(
+              label: 'Realisasi Pembayaran Bersih',
+              amount: report.loanActual,
+              icon: Icons.payments_outlined,
+              color: Colors.orange.shade800,
+            ),
+
+            const SizedBox(height: 13),
+
+            _buildSummaryItem(
+              label: remaining < 0
+                  ? 'Melebihi Anggaran Cicilan'
+                  : 'Sisa Anggaran Cicilan',
+              amount: remaining.abs(),
+              icon: remaining < 0
+                  ? Icons.warning_amber_rounded
+                  : Icons.savings_outlined,
+              color: remainingColor,
+            ),
+
+            const Divider(height: 28),
+
+            const Text(
+              'Rincian Per Pinjaman',
+              style: TextStyle(
+                fontSize: 13,
+                fontWeight: FontWeight.bold,
+              ),
+            ),
+
+            const SizedBox(height: 12),
+
+            if (loanBudgets.isEmpty)
+              Padding(
+                padding: const EdgeInsets.symmetric(vertical: 12),
+                child: Center(
+                  child: Text(
+                    'Belum ada anggaran cicilan pada bulan ini.',
+                    textAlign: TextAlign.center,
+                    style: TextStyle(
+                      color: theme.colorScheme.onSurfaceVariant,
+                      fontSize: 12,
+                    ),
+                  ),
+                ),
+              )
+            else
+              ...loanBudgets.map((item) {
+                final statusLabel = item.isCancelled
+                    ? 'Dibatalkan'
+                    : item.isCompleted
+                        ? 'Lunas'
+                        : item.isActive
+                            ? 'Aktif'
+                            : 'Status tidak diketahui';
+
+                final statusColor = item.isCancelled
+                    ? theme.colorScheme.error
+                    : item.isCompleted
+                        ? Colors.green.shade700
+                        : theme.colorScheme.primary;
+
+                return Container(
+                  margin: const EdgeInsets.only(bottom: 10),
+                  padding: const EdgeInsets.all(12),
+                  decoration: BoxDecoration(
+                    color: theme.colorScheme.surfaceContainerLow,
+                    borderRadius: BorderRadius.circular(10),
+                  ),
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Row(
+                        children: [
+                          Expanded(
+                            child: Text(
+                              item.loanName,
+                              style: const TextStyle(
+                                fontWeight: FontWeight.w600,
+                                fontSize: 13,
+                              ),
+                            ),
+                          ),
+                          Text(
+                            statusLabel,
+                            style: TextStyle(
+                              fontSize: 10,
+                              fontWeight: FontWeight.w600,
+                              color: statusColor,
+                            ),
+                          ),
+                        ],
+                      ),
+
+                      if (item.relatedParty != null &&
+                          item.relatedParty!.trim().isNotEmpty) ...[
+                        const SizedBox(height: 4),
+                        Text(
+                          'Pihak terkait: ${item.relatedParty}',
+                          style: TextStyle(
+                            fontSize: 11,
+                            color: theme.colorScheme.onSurfaceVariant,
+                          ),
+                        ),
+                      ],
+
+                      const SizedBox(height: 9),
+
+                      Row(
+                        mainAxisAlignment:
+                            MainAxisAlignment.spaceBetween,
+                        children: [
+                          const Text(
+                            'Anggaran bulan ini',
+                            style: TextStyle(fontSize: 11),
+                          ),
+                          Text(
+                            _formatCurrency(item.budgetAmount),
+                            style: const TextStyle(
+                              fontSize: 12,
+                              fontWeight: FontWeight.bold,
+                            ),
+                          ),
+                        ],
+                      ),
+
+                      if (item.isManualOverride) ...[
+                        const SizedBox(height: 5),
+                        Row(
+                          children: [
+                            Icon(
+                              Icons.edit_outlined,
+                              size: 13,
+                              color: theme.colorScheme.primary,
+                            ),
+                            const SizedBox(width: 5),
+                            Text(
+                              'Anggaran disesuaikan Owner',
+                              style: TextStyle(
+                                fontSize: 10,
+                                color: theme.colorScheme.primary,
+                              ),
+                            ),
+                          ],
+                        ),
+                      ],
+                    ],
+                  ),
+                );
+              }),
+
+            const SizedBox(height: 4),
+
+            Text(
+              'Realisasi pembayaran ditampilkan sebagai total '
+              'seluruh pinjaman. Rincian realisasi per pinjaman '
+              'belum dipisahkan.',
+              style: TextStyle(
+                fontSize: 10,
                 color: theme.colorScheme.onSurfaceVariant,
               ),
             ),
@@ -347,6 +602,7 @@ class _ReportPageState extends State<ReportPage> {
                 fontWeight: FontWeight.bold,
               ),
             ),
+
             const SizedBox(height: 18),
 
             ...categories.asMap().entries.map((entry) {
@@ -481,7 +737,7 @@ class _ReportPageState extends State<ReportPage> {
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
             const Text(
-              'Anggaran vs Realisasi',
+              'Anggaran vs Realisasi Kebutuhan',
               style: TextStyle(
                 fontSize: 15,
                 fontWeight: FontWeight.bold,
@@ -658,7 +914,7 @@ class _ReportPageState extends State<ReportPage> {
               children: [
                 _buildLegend(
                   color: theme.colorScheme.primary,
-                  label: 'Anggaran',
+                  label: 'Total Anggaran',
                 ),
                 const SizedBox(width: 18),
                 _buildLegend(
@@ -705,7 +961,8 @@ class _ReportPageState extends State<ReportPage> {
                                       height: budgetHeight.clamp(2.0, 100.0),
                                       decoration: BoxDecoration(
                                         color: theme.colorScheme.primary,
-                                        borderRadius: const BorderRadius.vertical(
+                                        borderRadius:
+                                            const BorderRadius.vertical(
                                           top: Radius.circular(4),
                                         ),
                                       ),
@@ -720,7 +977,8 @@ class _ReportPageState extends State<ReportPage> {
                                       height: expenseHeight.clamp(2.0, 100.0),
                                       decoration: BoxDecoration(
                                         color: Colors.orange.shade700,
-                                        borderRadius: const BorderRadius.vertical(
+                                        borderRadius:
+                                            const BorderRadius.vertical(
                                           top: Radius.circular(4),
                                         ),
                                       ),
@@ -757,22 +1015,47 @@ class _ReportPageState extends State<ReportPage> {
 
             ...trend.map((item) {
               return Padding(
-                padding: const EdgeInsets.symmetric(vertical: 5),
-                child: Row(
+                padding: const EdgeInsets.symmetric(vertical: 7),
+                child: Column(
                   children: [
-                    Expanded(
-                      child: Text(
-                        '${_monthNames[item.period.month - 1]} '
-                        '${item.period.year}',
-                        style: const TextStyle(fontSize: 11),
-                      ),
+                    Row(
+                      children: [
+                        Expanded(
+                          child: Text(
+                            '${_monthNames[item.period.month - 1]} '
+                            '${item.period.year}',
+                            style: const TextStyle(fontSize: 11),
+                          ),
+                        ),
+                        Text(
+                          _formatCurrency(item.totalExpense),
+                          style: const TextStyle(
+                            fontSize: 11,
+                            fontWeight: FontWeight.w600,
+                          ),
+                        ),
+                      ],
                     ),
-                    Text(
-                      _formatCurrency(item.totalExpense),
-                      style: const TextStyle(
-                        fontSize: 11,
-                        fontWeight: FontWeight.w600,
-                      ),
+                    const SizedBox(height: 3),
+                    Row(
+                      children: [
+                        Expanded(
+                          child: Text(
+                            'Anggaran: ${_formatCurrency(item.totalBudget)}',
+                            style: TextStyle(
+                              fontSize: 10,
+                              color: theme.colorScheme.onSurfaceVariant,
+                            ),
+                          ),
+                        ),
+                        Text(
+                          'Cicilan: ${_formatCurrency(item.totalLoanExpense)}',
+                          style: TextStyle(
+                            fontSize: 10,
+                            color: theme.colorScheme.onSurfaceVariant,
+                          ),
+                        ),
+                      ],
                     ),
                   ],
                 ),
@@ -918,6 +1201,9 @@ class _ReportPageState extends State<ReportPage> {
                           ),
                           children: [
                             _buildSummaryCard(),
+                            const SizedBox(height: 12),
+
+                            _buildLoanBudgetSection(),
                             const SizedBox(height: 12),
 
                             _buildBudgetProgress(),
