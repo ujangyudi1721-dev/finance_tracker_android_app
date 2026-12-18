@@ -113,6 +113,208 @@ class _ReportPageState extends State<ReportPage> {
   }
 
   // =========================================================
+  // BUDGET WARNING
+  // =========================================================
+
+  Widget _buildBudgetWarning() {
+    final report = _report!;
+    final theme = Theme.of(context);
+
+    // Kategori kebutuhan yang melewati anggaran.
+    final overBudgetCategories = report.categories.where((item) {
+      return item.isBudgeted &&
+          item.actualAmount > item.budgetAmount;
+    }).toList();
+
+    // Total pembayaran cicilan melebihi anggaran.
+    final loanOverBudget =
+        report.totalLoanBudget > 0 &&
+        report.loanActual > report.totalLoanBudget;
+
+    // Tidak ada peringatan jika semuanya masih aman.
+    if (overBudgetCategories.isEmpty && !loanOverBudget) {
+      return const SizedBox.shrink();
+    }
+
+    final errorColor = theme.colorScheme.error;
+    final backgroundColor = theme.colorScheme.errorContainer;
+    final textColor = theme.colorScheme.onErrorContainer;
+
+    return Card(
+      color: backgroundColor,
+      child: Padding(
+        padding: const EdgeInsets.all(16),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Row(
+              children: [
+                Icon(
+                  Icons.warning_amber_rounded,
+                  color: errorColor,
+                  size: 26,
+                ),
+                const SizedBox(width: 10),
+                Expanded(
+                  child: Text(
+                    'Peringatan Anggaran',
+                    style: TextStyle(
+                      fontWeight: FontWeight.bold,
+                      fontSize: 15,
+                      color: textColor,
+                    ),
+                  ),
+                ),
+              ],
+            ),
+
+            const SizedBox(height: 10),
+
+            Text(
+              'Ada anggaran yang telah melewati batas. '
+              'Periksa rincian berikut:',
+              style: TextStyle(
+                fontSize: 12,
+                color: textColor,
+              ),
+            ),
+
+            const SizedBox(height: 12),
+
+            // Peringatan kategori kebutuhan.
+            ...overBudgetCategories.map((item) {
+              final excess =
+                  item.actualAmount - item.budgetAmount;
+
+              final percentage = item.budgetAmount > 0
+                  ? item.actualAmount /
+                      item.budgetAmount *
+                      100
+                  : 0.0;
+
+              return Padding(
+                padding: const EdgeInsets.only(bottom: 12),
+                child: Row(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Icon(
+                      Icons.error_outline,
+                      color: errorColor,
+                      size: 18,
+                    ),
+                    const SizedBox(width: 8),
+                    Expanded(
+                      child: Column(
+                        crossAxisAlignment:
+                            CrossAxisAlignment.start,
+                        children: [
+                          Text(
+                            item.categoryName,
+                            style: TextStyle(
+                              fontWeight: FontWeight.bold,
+                              fontSize: 12,
+                              color: textColor,
+                            ),
+                          ),
+                          const SizedBox(height: 3),
+                          Text(
+                            'Anggaran: '
+                            '${_formatCurrency(item.budgetAmount)}',
+                            style: TextStyle(
+                              fontSize: 11,
+                              color: textColor,
+                            ),
+                          ),
+                          Text(
+                            'Realisasi: '
+                            '${_formatCurrency(item.actualAmount)}',
+                            style: TextStyle(
+                              fontSize: 11,
+                              color: textColor,
+                            ),
+                          ),
+                          Text(
+                            'Melebihi: ${_formatCurrency(excess)} '
+                            '(${percentage.toStringAsFixed(1)}%)',
+                            style: TextStyle(
+                              fontSize: 11,
+                              fontWeight: FontWeight.bold,
+                              color: errorColor,
+                            ),
+                          ),
+                        ],
+                      ),
+                    ),
+                  ],
+                ),
+              );
+            }),
+
+            // Peringatan anggaran cicilan.
+            if (loanOverBudget) ...[
+              if (overBudgetCategories.isNotEmpty)
+                Divider(color: textColor.withValues(alpha: 0.2)),
+
+              Row(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Icon(
+                    Icons.error_outline,
+                    color: errorColor,
+                    size: 18,
+                  ),
+                  const SizedBox(width: 8),
+                  Expanded(
+                    child: Column(
+                      crossAxisAlignment:
+                          CrossAxisAlignment.start,
+                      children: [
+                        Text(
+                          'Anggaran Cicilan Utang',
+                          style: TextStyle(
+                            fontWeight: FontWeight.bold,
+                            fontSize: 12,
+                            color: textColor,
+                          ),
+                        ),
+                        const SizedBox(height: 3),
+                        Text(
+                          'Anggaran: '
+                          '${_formatCurrency(report.totalLoanBudget)}',
+                          style: TextStyle(
+                            fontSize: 11,
+                            color: textColor,
+                          ),
+                        ),
+                        Text(
+                          'Realisasi: '
+                          '${_formatCurrency(report.loanActual)}',
+                          style: TextStyle(
+                            fontSize: 11,
+                            color: textColor,
+                          ),
+                        ),
+                        Text(
+                          'Melebihi: ${_formatCurrency(report.loanActual - report.totalLoanBudget)}',
+                          style: TextStyle(
+                            fontSize: 11,
+                            fontWeight: FontWeight.bold,
+                            color: errorColor,
+                          ),
+                        ),
+                      ],
+                    ),
+                  ),
+                ],
+              ),
+            ],
+          ],
+        ),
+      ),
+    );
+  }
+
+  // =========================================================
   // SUMMARY
   // =========================================================
 
@@ -763,6 +965,13 @@ class _ReportPageState extends State<ReportPage> {
             const SizedBox(height: 18),
 
             ...categories.map((item) {
+              final isOverBudget = item.isBudgeted &&
+                  item.actualAmount > item.budgetAmount;
+
+              final actualColor = isOverBudget
+                  ? theme.colorScheme.error
+                  : Colors.orange.shade700;
+
               final maxValue = item.budgetAmount > item.actualAmount
                   ? item.budgetAmount
                   : item.actualAmount;
@@ -780,12 +989,24 @@ class _ReportPageState extends State<ReportPage> {
                 child: Column(
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
-                    Text(
-                      item.categoryName,
-                      style: const TextStyle(
-                        fontWeight: FontWeight.w600,
-                        fontSize: 13,
-                      ),
+                    Row(
+                      children: [
+                        Expanded(
+                          child: Text(
+                            item.categoryName,
+                            style: const TextStyle(
+                              fontWeight: FontWeight.w600,
+                              fontSize: 13,
+                            ),
+                          ),
+                        ),
+                        if (isOverBudget)
+                          Icon(
+                            Icons.warning_amber_rounded,
+                            color: theme.colorScheme.error,
+                            size: 18,
+                          ),
+                      ],
                     ),
 
                     const SizedBox(height: 8),
@@ -799,7 +1020,7 @@ class _ReportPageState extends State<ReportPage> {
 
                     _buildComparisonBar(
                       value: actualProgress,
-                      color: Colors.orange.shade700,
+                      color: actualColor,
                     ),
 
                     const SizedBox(height: 6),
@@ -808,11 +1029,17 @@ class _ReportPageState extends State<ReportPage> {
                       item.isBudgeted
                           ? 'Anggaran ${_formatCurrency(item.budgetAmount)}'
                               ' • Realisasi ${_formatCurrency(item.actualAmount)}'
+                              '${isOverBudget ? ' • MELEBIHI ${_formatCurrency(item.actualAmount - item.budgetAmount)}' : ''}'
                           : 'Belum dianggarkan • Realisasi '
                               '${_formatCurrency(item.actualAmount)}',
                       style: TextStyle(
                         fontSize: 10,
-                        color: theme.colorScheme.onSurfaceVariant,
+                        color: isOverBudget
+                            ? theme.colorScheme.error
+                            : theme.colorScheme.onSurfaceVariant,
+                        fontWeight: isOverBudget
+                            ? FontWeight.bold
+                            : FontWeight.normal,
                       ),
                     ),
                   ],
@@ -1200,6 +1427,10 @@ class _ReportPageState extends State<ReportPage> {
                             30,
                           ),
                           children: [
+                            // PERINGATAN ANGGARAN
+                            _buildBudgetWarning(),
+                            const SizedBox(height: 12),
+
                             _buildSummaryCard(),
                             const SizedBox(height: 12),
 
