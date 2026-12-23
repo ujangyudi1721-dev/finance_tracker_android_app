@@ -1,4 +1,3 @@
-
 import 'package:supabase_flutter/supabase_flutter.dart';
 
 import '../models/loan_budget_model.dart';
@@ -23,17 +22,9 @@ class ReportService {
     final selectedMonth = DateTime(period.year, period.month);
     final selectedMonthKey = _monthKey(selectedMonth);
 
-    final trendStart = DateTime(
-      selectedMonth.year,
-      selectedMonth.month - 5,
-      1,
-    );
+    final trendStart = DateTime(selectedMonth.year, selectedMonth.month - 5, 1);
 
-    final nextMonth = DateTime(
-      selectedMonth.year,
-      selectedMonth.month + 1,
-      1,
-    );
+    final nextMonth = DateTime(selectedMonth.year, selectedMonth.month + 1, 1);
 
     final trendStartString = _formatDate(trendStart);
     final nextMonthString = _formatDate(nextMonth);
@@ -114,14 +105,11 @@ class ReportService {
       final budgetPeriod = DateTime.parse(row['periode'].toString());
       final key = _monthKey(budgetPeriod);
 
-      monthlyLoanBudgets[key] =
-          (monthlyLoanBudgets[key] ?? 0) + amount;
+      monthlyLoanBudgets[key] = (monthlyLoanBudgets[key] ?? 0) + amount;
 
       if (key == selectedMonthKey) {
         selectedLoanBudgets.add(
-          LoanBudgetModel.fromMap(
-            Map<String, dynamic>.from(row),
-          ),
+          LoanBudgetModel.fromMap(Map<String, dynamic>.from(row)),
         );
       }
     }
@@ -171,11 +159,16 @@ class ReportService {
         if (loanRole == 'debt_payment') {
           monthlyLoanExpenses[monthKey] =
               (monthlyLoanExpenses[monthKey] ?? 0) + amount;
-
           continue;
         }
 
-        // Pengeluaran selain pembayaran cicilan.
+        // Pemberian piutang bukan pengeluaran kebutuhan.
+        // Transaksi ini merupakan perpindahan aset menjadi piutang.
+        if (loanRole == 'receivable_disbursement') {
+          continue;
+        }
+
+        // Pengeluaran rumah tangga biasa
         monthlyHouseholdExpenses[monthKey] =
             (monthlyHouseholdExpenses[monthKey] ?? 0) + amount;
 
@@ -186,13 +179,10 @@ class ReportService {
 
         final rawCategoryId = row['category_id']?.toString();
 
-        final categoryName =
-            (row['kategori'] as String? ?? 'Tanpa kategori').trim();
+        final categoryName = (row['kategori'] as String? ?? 'Tanpa kategori')
+            .trim();
 
-        final categoryKey = _categoryKey(
-          rawCategoryId,
-          categoryName,
-        );
+        final categoryKey = _categoryKey(rawCategoryId, categoryName);
 
         final accumulator = categoryTotals.putIfAbsent(
           categoryKey,
@@ -265,8 +255,7 @@ class ReportService {
       final categoryKey = _categoryKey(categoryId, '');
 
       final categoryName =
-          selectedBudgetCategoryNames[categoryId] ??
-          'Kategori tidak diketahui';
+          selectedBudgetCategoryNames[categoryId] ?? 'Kategori tidak diketahui';
 
       final accumulator = categoryTotals.putIfAbsent(
         categoryKey,
@@ -297,9 +286,7 @@ class ReportService {
       );
     }).toList();
 
-    categories.sort(
-      (a, b) => b.actualAmount.compareTo(a.actualAmount),
-    );
+    categories.sort((a, b) => b.actualAmount.compareTo(a.actualAmount));
 
     // =========================================================
     // 7. HITUNG RINGKASAN BULAN TERPILIH
@@ -314,25 +301,19 @@ class ReportService {
 
     final totalBudget = totalHouseholdBudget + totalLoanBudget;
 
-    final householdActual =
-        monthlyHouseholdExpenses[selectedMonthKey] ?? 0;
+    final householdActual = monthlyHouseholdExpenses[selectedMonthKey] ?? 0;
 
-    final loanActual =
-        monthlyLoanExpenses[selectedMonthKey] ?? 0;
+    final loanActual = monthlyLoanExpenses[selectedMonthKey] ?? 0;
 
     final totalActual = householdActual + loanActual;
 
     final budgetedActual = categories
         .where((category) => category.isBudgeted)
-        .fold<double>(
-          0,
-          (total, category) => total + category.actualAmount,
-        );
+        .fold<double>(0, (total, category) => total + category.actualAmount);
 
     // Sisa anggaran memperhitungkan realisasi kategori beranggaran
     // dan realisasi pembayaran cicilan.
-    final remainingBudget =
-        totalBudget - budgetedActual - loanActual;
+    final remainingBudget = totalBudget - budgetedActual - loanActual;
 
     // =========================================================
     // 8. BENTUK TREN ENAM BULAN
@@ -341,25 +322,17 @@ class ReportService {
     final List<MonthlyTrendModel> monthlyTrend = [];
 
     for (int i = 0; i < 6; i++) {
-      final month = DateTime(
-        trendStart.year,
-        trendStart.month + i,
-        1,
-      );
+      final month = DateTime(trendStart.year, trendStart.month + i, 1);
 
       final key = _monthKey(month);
 
-      final householdBudget =
-          monthlyHouseholdBudgets[key] ?? 0;
+      final householdBudget = monthlyHouseholdBudgets[key] ?? 0;
 
-      final loanBudget =
-          monthlyLoanBudgets[key] ?? 0;
+      final loanBudget = monthlyLoanBudgets[key] ?? 0;
 
-      final householdExpense =
-          monthlyHouseholdExpenses[key] ?? 0;
+      final householdExpense = monthlyHouseholdExpenses[key] ?? 0;
 
-      final loanExpense =
-          monthlyLoanExpenses[key] ?? 0;
+      final loanExpense = monthlyLoanExpenses[key] ?? 0;
 
       monthlyTrend.add(
         MonthlyTrendModel(
@@ -411,10 +384,7 @@ class ReportService {
     return '$year-$month';
   }
 
-  static String _categoryKey(
-    String? categoryId,
-    String categoryName,
-  ) {
+  static String _categoryKey(String? categoryId, String categoryName) {
     if (categoryId != null && categoryId.isNotEmpty) {
       return 'id:$categoryId';
     }
@@ -444,8 +414,5 @@ class _CategoryAccumulator {
   double budgetAmount = 0;
   double actualAmount = 0;
 
-  _CategoryAccumulator({
-    required this.categoryId,
-    required this.categoryName,
-  });
+  _CategoryAccumulator({required this.categoryId, required this.categoryName});
 }
