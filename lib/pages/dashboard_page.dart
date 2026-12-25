@@ -1,4 +1,3 @@
-
 import 'dart:math';
 
 import 'package:fl_chart/fl_chart.dart';
@@ -67,12 +66,9 @@ class _DashboardPageState extends State<DashboardPage> {
 
   /// Mengambil rekening dan seluruh transaksi rumah tangga.
   Future<DashboardData> _load() async {
-    final accounts = await AccountService.getAccounts(
-      activeOnly: false,
-    );
+    final accounts = await AccountService.getAccounts(activeOnly: false);
 
-    final transactions =
-        await TransactionService.getAllTransactions();
+    final transactions = await TransactionService.getAllTransactions();
 
     final accountCodes = accounts
         .map((account) => account['kode'].toString())
@@ -102,8 +98,7 @@ class _DashboardPageState extends State<DashboardPage> {
     _future = _load();
 
     // Memantau notifikasi pengguna secara realtime.
-    _notificationsStream =
-        NotificationService.watchNotifications();
+    _notificationsStream = NotificationService.watchNotifications();
   }
 
   Future<void> _refresh() async {
@@ -120,10 +115,7 @@ class _DashboardPageState extends State<DashboardPage> {
     }
   }
 
-  String _accountName(
-    String code,
-    List<Map<String, dynamic>> accounts,
-  ) {
+  String _accountName(String code, List<Map<String, dynamic>> accounts) {
     for (final account in accounts) {
       if (account['kode']?.toString() == code) {
         return account['nama']?.toString() ?? code;
@@ -133,10 +125,7 @@ class _DashboardPageState extends State<DashboardPage> {
     return AccountConfig.nameOf(code);
   }
 
-  String _shortAccountName(
-    String code,
-    List<Map<String, dynamic>> accounts,
-  ) {
+  String _shortAccountName(String code, List<Map<String, dynamic>> accounts) {
     for (final account in accounts) {
       if (account['kode']?.toString() == code) {
         final name = account['nama']?.toString() ?? code;
@@ -164,11 +153,7 @@ class _DashboardPageState extends State<DashboardPage> {
     return value.toStringAsFixed(0);
   }
 
-  Widget _summaryCard(
-    String title,
-    double value,
-    MaterialColor color,
-  ) {
+  Widget _summaryCard(String title, double value, MaterialColor color) {
     return Card(
       color: color.shade50,
       child: Padding(
@@ -176,10 +161,7 @@ class _DashboardPageState extends State<DashboardPage> {
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
-            Text(
-              title,
-              style: TextStyle(color: color.shade800),
-            ),
+            Text(title, style: TextStyle(color: color.shade800)),
             const SizedBox(height: 6),
             FittedBox(
               fit: BoxFit.scaleDown,
@@ -218,7 +200,9 @@ class _DashboardPageState extends State<DashboardPage> {
     double expense = 0;
 
     for (final transaction in transactions) {
-      if (transaction.isLoanTransaction) continue;
+      if (transaction.isLoanTransaction || transaction.hasLoanRole) {
+        continue;
+      }
 
       if (transaction.type == 'income') {
         income += transaction.amount;
@@ -227,21 +211,21 @@ class _DashboardPageState extends State<DashboardPage> {
       }
     }
 
-    return {
-      'income': income,
-      'expense': expense,
-    };
+    return {'income': income, 'expense': expense};
   }
 
   /// Menghitung arus kas pinjaman pada periode terpilih.
-  Map<String, double> _getMonthlyLoanCashFlow(
-    List transactions,
-  ) {
+  Map<String, double> _getMonthlyLoanCashFlow(List transactions) {
     double cashIn = 0;
     double cashOut = 0;
 
     for (final transaction in transactions) {
-      if (!transaction.isLoanTransaction) continue;
+      if (!transaction.isValidLoanTransaction) continue;
+
+      // Nominal transaksi pinjaman harus positif dan finite.
+      if (!transaction.amount.isFinite || transaction.amount <= 0) {
+        continue;
+      }
 
       if (transaction.type == 'income') {
         cashIn += transaction.amount;
@@ -250,11 +234,7 @@ class _DashboardPageState extends State<DashboardPage> {
       }
     }
 
-    return {
-      'cashIn': cashIn,
-      'cashOut': cashOut,
-      'net': cashIn - cashOut,
-    };
+    return {'cashIn': cashIn, 'cashOut': cashOut, 'net': cashIn - cashOut};
   }
 
   /// Menghitung pengeluaran berdasarkan kategori.
@@ -264,14 +244,14 @@ class _DashboardPageState extends State<DashboardPage> {
 
     for (final transaction in transactions) {
       if (transaction.type != 'expense') continue;
-      if (transaction.isLoanTransaction) continue;
-
+      if (transaction.isLoanTransaction || transaction.hasLoanRole) {
+        continue;
+      }
       final category = transaction.category.trim().isEmpty
           ? 'Tanpa Kategori'
           : transaction.category.trim();
 
-      categories[category] =
-          (categories[category] ?? 0) + transaction.amount;
+      categories[category] = (categories[category] ?? 0) + transaction.amount;
     }
 
     final sortedEntries = categories.entries.toList()
@@ -288,9 +268,7 @@ class _DashboardPageState extends State<DashboardPage> {
     final keys = result.accounts.keys.toList();
 
     if (keys.isEmpty) {
-      return const Center(
-        child: Text('Belum ada akun untuk ditampilkan.'),
-      );
+      return const Center(child: Text('Belum ada akun untuk ditampilkan.'));
     }
 
     var low = 0.0;
@@ -376,10 +354,7 @@ class _DashboardPageState extends State<DashboardPage> {
               return BarTooltipItem(
                 '${_accountName(code, accounts)}\n'
                 '${_money.format(rod.toY)}',
-                const TextStyle(
-                  color: Colors.white,
-                  fontSize: 12,
-                ),
+                const TextStyle(color: Colors.white, fontSize: 12),
               );
             },
           ),
@@ -393,20 +368,13 @@ class _DashboardPageState extends State<DashboardPage> {
     final currentYear = DateTime.now().year;
 
     final years = <int>{
-      for (int year = currentYear - 5;
-          year <= currentYear + 1;
-          year++)
-        year,
+      for (int year = currentYear - 5; year <= currentYear + 1; year++) year,
       _selectedYear,
-    }.toList()
-      ..sort((a, b) => b.compareTo(a));
+    }.toList()..sort((a, b) => b.compareTo(a));
 
     return Card(
       child: Padding(
-        padding: const EdgeInsets.symmetric(
-          horizontal: 12,
-          vertical: 8,
-        ),
+        padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
         child: Row(
           children: [
             const Icon(Icons.calendar_month),
@@ -473,20 +441,8 @@ class _DashboardPageState extends State<DashboardPage> {
         ),
         Row(
           children: [
-            Expanded(
-              child: _summaryCard(
-                'Pemasukan',
-                income,
-                Colors.green,
-              ),
-            ),
-            Expanded(
-              child: _summaryCard(
-                'Pengeluaran',
-                expense,
-                Colors.red,
-              ),
-            ),
+            Expanded(child: _summaryCard('Pemasukan', income, Colors.green)),
+            Expanded(child: _summaryCard('Pengeluaran', expense, Colors.red)),
           ],
         ),
         Row(
@@ -505,9 +461,7 @@ class _DashboardPageState extends State<DashboardPage> {
   }
 
   /// Ringkasan arus kas pinjaman.
-  Widget _buildLoanCashFlowSummary(
-    Map<String, double> cashFlow,
-  ) {
+  Widget _buildLoanCashFlowSummary(Map<String, double> cashFlow) {
     final cashIn = cashFlow['cashIn'] ?? 0;
     final cashOut = cashFlow['cashOut'] ?? 0;
     final net = cashFlow['net'] ?? 0;
@@ -523,26 +477,13 @@ class _DashboardPageState extends State<DashboardPage> {
         const Text(
           'Pergerakan uang dari pencairan dan pembayaran pinjaman. '
           'Tidak termasuk pendapatan atau pengeluaran rumah tangga.',
-          style: TextStyle(
-            fontSize: 12,
-            color: Colors.grey,
-          ),
+          style: TextStyle(fontSize: 12, color: Colors.grey),
         ),
         Row(
           children: [
+            Expanded(child: _summaryCard('Uang Masuk', cashIn, Colors.green)),
             Expanded(
-              child: _summaryCard(
-                'Uang Masuk',
-                cashIn,
-                Colors.green,
-              ),
-            ),
-            Expanded(
-              child: _summaryCard(
-                'Uang Keluar',
-                cashOut,
-                Colors.orange,
-              ),
+              child: _summaryCard('Uang Keluar', cashOut, Colors.orange),
             ),
           ],
         ),
@@ -660,16 +601,11 @@ class _DashboardPageState extends State<DashboardPage> {
               barTouchData: BarTouchData(
                 touchTooltipData: BarTouchTooltipData(
                   getTooltipItem: (group, groupIndex, rod, rodIndex) {
-                    final label = group.x == 0
-                        ? 'Pemasukan'
-                        : 'Pengeluaran';
+                    final label = group.x == 0 ? 'Pemasukan' : 'Pengeluaran';
 
                     return BarTooltipItem(
                       '$label\n${_money.format(rod.toY)}',
-                      const TextStyle(
-                        color: Colors.white,
-                        fontSize: 12,
-                      ),
+                      const TextStyle(color: Colors.white, fontSize: 12),
                     );
                   },
                 ),
@@ -727,9 +663,7 @@ class _DashboardPageState extends State<DashboardPage> {
             child: Padding(
               padding: EdgeInsets.all(20),
               child: Center(
-                child: Text(
-                  'Belum ada pengeluaran pada periode ini.',
-                ),
+                child: Text('Belum ada pengeluaran pada periode ini.'),
               ),
             ),
           )
@@ -763,8 +697,7 @@ class _DashboardPageState extends State<DashboardPage> {
             InkWell(
               borderRadius: BorderRadius.circular(8),
               onTap: () {
-                final selectedCategory =
-                    categories.keys.elementAt(i);
+                final selectedCategory = categories.keys.elementAt(i);
 
                 Navigator.push(
                   context,
@@ -791,18 +724,10 @@ class _DashboardPageState extends State<DashboardPage> {
                       ),
                     ),
                     const SizedBox(width: 8),
-                    Expanded(
-                      child: Text(
-                        categories.keys.elementAt(i),
-                      ),
-                    ),
+                    Expanded(child: Text(categories.keys.elementAt(i))),
                     Text(
-                      _money.format(
-                        categories.values.elementAt(i),
-                      ),
-                      style: const TextStyle(
-                        fontWeight: FontWeight.bold,
-                      ),
+                      _money.format(categories.values.elementAt(i)),
+                      style: const TextStyle(fontWeight: FontWeight.bold),
                     ),
                     const SizedBox(width: 6),
                     const Icon(
@@ -819,10 +744,7 @@ class _DashboardPageState extends State<DashboardPage> {
     );
   }
 
-  bool _isAccountInactive(
-    String code,
-    List<Map<String, dynamic>> accounts,
-  ) {
+  bool _isAccountInactive(String code, List<Map<String, dynamic>> accounts) {
     for (final account in accounts) {
       if (account['kode']?.toString() == code) {
         return account['is_active'] != true;
@@ -837,21 +759,13 @@ class _DashboardPageState extends State<DashboardPage> {
     final result = data.result;
     final accounts = data.accounts;
 
-    final monthlyTransactions = _getMonthlyTransactions(
-      data.transactions,
-    );
+    final monthlyTransactions = _getMonthlyTransactions(data.transactions);
 
-    final monthlyTotals = _getMonthlyTotals(
-      monthlyTransactions,
-    );
+    final monthlyTotals = _getMonthlyTotals(monthlyTransactions);
 
-    final monthlyLoanCashFlow = _getMonthlyLoanCashFlow(
-      monthlyTransactions,
-    );
+    final monthlyLoanCashFlow = _getMonthlyLoanCashFlow(monthlyTransactions);
 
-    final expenseCategories = _getExpenseCategories(
-      monthlyTransactions,
-    );
+    final expenseCategories = _getExpenseCategories(monthlyTransactions);
 
     return ListView(
       padding: const EdgeInsets.all(12),
@@ -941,10 +855,7 @@ class _DashboardPageState extends State<DashboardPage> {
               padding: const EdgeInsets.all(12),
               child: Row(
                 children: [
-                  const Icon(
-                    Icons.warning_amber,
-                    color: Colors.orange,
-                  ),
+                  const Icon(Icons.warning_amber, color: Colors.orange),
                   const SizedBox(width: 12),
                   Expanded(
                     child: Text(
@@ -985,14 +896,9 @@ class _DashboardPageState extends State<DashboardPage> {
             padding: const EdgeInsets.all(14),
             child: Row(
               children: [
-                const Icon(
-                  Icons.receipt_long,
-                  color: Colors.blue,
-                ),
+                const Icon(Icons.receipt_long, color: Colors.blue),
                 const SizedBox(width: 10),
-                const Expanded(
-                  child: Text('Jumlah transaksi bulan ini'),
-                ),
+                const Expanded(child: Text('Jumlah transaksi bulan ini')),
                 Text(
                   monthlyTransactions.length.toString(),
                   style: const TextStyle(
@@ -1050,9 +956,7 @@ class _DashboardPageState extends State<DashboardPage> {
 
         for (final entry in result.accounts.entries)
           ListTile(
-            contentPadding: const EdgeInsets.symmetric(
-              horizontal: 4,
-            ),
+            contentPadding: const EdgeInsets.symmetric(horizontal: 4),
             leading: Container(
               width: 16,
               height: 16,
@@ -1061,14 +965,9 @@ class _DashboardPageState extends State<DashboardPage> {
                 shape: BoxShape.circle,
               ),
             ),
-            title: Text(
-              _accountName(entry.key, accounts),
-            ),
+            title: Text(_accountName(entry.key, accounts)),
             subtitle: _isAccountInactive(entry.key, accounts)
-                ? const Text(
-                    'Nonaktif',
-                    style: TextStyle(color: Colors.grey),
-                  )
+                ? const Text('Nonaktif', style: TextStyle(color: Colors.grey))
                 : null,
             trailing: Text(
               _money.format(entry.value),
@@ -1091,10 +990,7 @@ class _DashboardPageState extends State<DashboardPage> {
 
         const SizedBox(height: 12),
 
-        SizedBox(
-          height: 240,
-          child: _buildChart(result, accounts),
-        ),
+        SizedBox(height: 240, child: _buildChart(result, accounts)),
       ],
     );
   }
@@ -1139,8 +1035,7 @@ class _DashboardPageState extends State<DashboardPage> {
               FutureBuilder<Map<String, dynamic>?>(
                 future: householdFuture,
                 builder: (context, snapshot) {
-                  if (snapshot.connectionState ==
-                      ConnectionState.waiting) {
+                  if (snapshot.connectionState == ConnectionState.waiting) {
                     return const LinearProgressIndicator();
                   }
 
@@ -1153,9 +1048,7 @@ class _DashboardPageState extends State<DashboardPage> {
                   final household = snapshot.data;
 
                   if (household == null) {
-                    return const Text(
-                      'Belum memiliki rumah tangga.',
-                    );
+                    return const Text('Belum memiliki rumah tangga.');
                   }
 
                   final role = household['role'] == 'owner'
@@ -1182,9 +1075,7 @@ class _DashboardPageState extends State<DashboardPage> {
             FilledButton.icon(
               icon: const Icon(Icons.logout),
               label: const Text('Logout'),
-              style: FilledButton.styleFrom(
-                backgroundColor: Colors.red,
-              ),
+              style: FilledButton.styleFrom(backgroundColor: Colors.red),
               onPressed: () async {
                 Navigator.pop(dialogContext);
 
@@ -1194,9 +1085,7 @@ class _DashboardPageState extends State<DashboardPage> {
                   if (!mounted) return;
 
                   ScaffoldMessenger.of(context).showSnackBar(
-                    SnackBar(
-                      content: Text('Gagal logout: $error'),
-                    ),
+                    SnackBar(content: Text('Gagal logout: $error')),
                   );
                 }
               },
@@ -1221,8 +1110,9 @@ class _DashboardPageState extends State<DashboardPage> {
             builder: (context, snapshot) {
               final notifications = snapshot.data ?? [];
 
-              final unreadCount =
-                  NotificationService.countUnread(notifications);
+              final unreadCount = NotificationService.countUnread(
+                notifications,
+              );
 
               return IconButton(
                 tooltip: 'Notifikasi',
@@ -1257,9 +1147,7 @@ class _DashboardPageState extends State<DashboardPage> {
                             minHeight: 17,
                           ),
                           child: Text(
-                            unreadCount > 99
-                                ? '99+'
-                                : unreadCount.toString(),
+                            unreadCount > 99 ? '99+' : unreadCount.toString(),
                             textAlign: TextAlign.center,
                             style: const TextStyle(
                               color: Colors.white,
@@ -1291,9 +1179,7 @@ class _DashboardPageState extends State<DashboardPage> {
           future: _future,
           builder: (context, snapshot) {
             if (snapshot.connectionState == ConnectionState.waiting) {
-              return const Center(
-                child: CircularProgressIndicator(),
-              );
+              return const Center(child: CircularProgressIndicator());
             }
 
             if (snapshot.hasError) {
@@ -1305,9 +1191,7 @@ class _DashboardPageState extends State<DashboardPage> {
                     style: const TextStyle(color: Colors.red),
                   ),
                   const SizedBox(height: 12),
-                  const Text(
-                    'Tarik ke bawah untuk mencoba lagi.',
-                  ),
+                  const Text('Tarik ke bawah untuk mencoba lagi.'),
                 ],
               );
             }

@@ -87,16 +87,32 @@ class FinanceEngine {
     double loanCashOut = 0;
 
     for (final t in transactions) {
+      // Nominal tidak boleh nol atau tidak finite.
+      if (!t.amount.isFinite || t.amount == 0) {
+        continue;
+      }
+
+      // Income dan Expense tidak boleh negatif.
+      if ((t.type.trim().toLowerCase() == 'income' ||
+              t.type.trim().toLowerCase() == 'expense') &&
+          t.amount < 0) {
+        continue;
+      }
+
       final type = t.type.trim().toLowerCase();
       final account = t.account.trim().toLowerCase();
+
+      if (!['income', 'expense', 'transfer'].contains(type)) {
+        continue;
+      }
 
       final isKnownAccount = knownAccounts.contains(account);
       final isLoan = t.isLoanTransaction;
 
-    // Role pinjaman tidak boleh ada tanpa loanId.
-    if (!isLoan && t.hasLoanRole) {
-      continue;
-    }
+      // Role pinjaman tidak boleh ada tanpa loanId.
+      if (!isLoan && t.hasLoanRole) {
+        continue;
+      }
 
       // Transaksi yang terhubung dengan pinjaman wajib valid.
       if (isLoan && !t.isValidLoanTransaction) {
@@ -105,7 +121,7 @@ class FinanceEngine {
 
       if (type == 'income') {
         // Pisahkan pendapatan biasa dan arus kas pinjaman.
-        if (t.isLoanTransaction) {
+        if (isLoan) {
           loanCashIn += t.amount;
         } else {
           totalIncome += t.amount;
@@ -116,7 +132,7 @@ class FinanceEngine {
           accounts[account] = accounts[account]! + t.amount;
         }
       } else if (type == 'expense') {
-        if (t.isLoanTransaction) {
+        if (isLoan) {
           loanCashOut += t.amount;
         } else {
           totalExpense += t.amount;
@@ -196,7 +212,7 @@ class FinanceEngine {
         );
       }
 
-      // Income dan expense harus positif.
+      // Income dan expense tidak boleh bernilai negatif.
       if ((type == 'income' || type == 'expense') && t.amount < 0) {
         issues.add(
           FinanceIssue(
@@ -230,7 +246,8 @@ class FinanceEngine {
       // Validasi transaksi yang terhubung dengan pinjaman.
       if (t.isLoanTransaction) {
         // Memeriksa role kosong.
-        if (t.loanTransactionRole == null || t.loanTransactionRole!.trim().isEmpty) {
+        if (t.loanTransactionRole == null ||
+            t.loanTransactionRole!.trim().isEmpty) {
           issues.add(
             FinanceIssue(
               transactionId: transactionId,
@@ -238,17 +255,16 @@ class FinanceEngine {
             ),
           );
         }
-
         // Memeriksa role yang tidak dikenal.
         else if (!t.hasValidLoanRole) {
           issues.add(
             FinanceIssue(
               transactionId: transactionId,
-              message: 'Role transaksi pinjaman "${t.loanTransactionRole}" tidak dikenal.',
+              message:
+                  'Role transaksi pinjaman "${t.loanTransactionRole}" tidak dikenal.',
             ),
           );
         }
-
         // memeriksa kesesuaian tipe transaksi dengan role.
         else if (!t.hasValidLoanTransactionType) {
           issues.add(

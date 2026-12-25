@@ -81,7 +81,7 @@ void main() {
       expect(r.accounts['cash'], 25000);
     });
 
-    test('debt disbursement is loan cash in, not household income', () {
+    test('debt disbursement updates account and reconsies balance', () {
       final r = FinanceEngine.process([
         tx(
           'income',
@@ -114,8 +114,230 @@ void main() {
       expect(r.loanCashIn, 50000);
       expect(r.loanCashOut, 0);
       expect(r.accounts['cash'], 50000);
-      
     });
+
+    test('debt payment reversal is loan cash in, not household income', () {
+      final r = FinanceEngine.process([
+        tx(
+          'income',
+          'cash',
+          50000,
+          loanId: 'loan-003',
+          loanTransactionRole: 'debt_payment_reversal',
+        ),
+      ]);
+
+      expect(r.totalIncome, 0);
+      expect(r.loanCashIn, 50000);
+      expect(r.loanCashOut, 0);
+      expect(r.accounts['cash'], 50000);
+    });
+
+    test('receivable disbursement is loan cash out, not household expense', () {
+      final r = FinanceEngine.process([
+        tx(
+          'expense',
+          'cash',
+          250000,
+          loanId: 'loan-004',
+          loanTransactionRole: 'receivable_disbursement',
+        ),
+      ]);
+
+      expect(r.totalExpense, 0);
+      expect(r.loanCashIn, 0);
+      expect(r.loanCashOut, 250000);
+      expect(r.accounts['cash'], -250000);
+    });
+
+    test('receivable payment is loan cash in, not household income', () {
+      final r = FinanceEngine.process([
+        tx(
+          'income',
+          'cash',
+          250000,
+          loanId: 'loan-005',
+          loanTransactionRole: 'receivable_payment',
+        ),
+      ]);
+
+      expect(r.totalIncome, 0);
+      expect(r.loanCashIn, 250000);
+      expect(r.loanCashOut, 0);
+      expect(r.accounts['cash'], 250000);
+    });
+
+    test(
+      'receivable payment reversal is loan cash out, not household expense',
+      () {
+        final r = FinanceEngine.process([
+          tx(
+            'expense',
+            'cash',
+            75000,
+            loanId: 'loan-006',
+            loanTransactionRole: 'receivable_payment_reversal',
+          ),
+        ]);
+
+        expect(r.totalExpense, 0);
+        expect(r.loanCashIn, 0);
+        expect(r.loanCashOut, 75000);
+        expect(r.accounts['cash'], -75000);
+      },
+    );
+
+    test('ignores loan transaction with invalid role', () {
+  final r = FinanceEngine.process([
+    tx(
+      'income',
+      'cash',
+      100000,
+      loanId: 'loan-010',
+      loanTransactionRole: 'unknown_role',
+    ),
+  ]);
+
+  expect(r.totalIncome, 0);
+  expect(r.totalExpense, 0);
+  expect(r.loanCashIn, 0);
+  expect(r.loanCashOut, 0);
+  expect(r.accounts['cash'], 0);
+});
+
+test('ignores loan transaction with incorrect type', () {
+  final r = FinanceEngine.process([
+    tx(
+      'income',
+      'cash',
+      150000,
+      loanId: 'loan-011',
+      loanTransactionRole: 'debt_payment',
+    ),
+  ]);
+
+  expect(r.totalIncome, 0);
+  expect(r.totalExpense, 0);
+  expect(r.loanCashIn, 0);
+  expect(r.loanCashOut, 0);
+  expect(r.accounts['cash'], 0);
+});
+
+test('ignores loan role without loanId', () {
+  final r = FinanceEngine.process([
+    tx(
+      'expense',
+      'cash',
+      100000,
+      loanTransactionRole: 'debt_payment',
+    ),
+  ]);
+
+  expect(r.totalIncome, 0);
+  expect(r.totalExpense, 0);
+  expect(r.loanCashIn, 0);
+  expect(r.loanCashOut, 0);
+  expect(r.accounts['cash'], 0);
+});
+
+test('ignores loan transaction without role', () {
+  final r = FinanceEngine.process([
+    tx(
+      'expense',
+      'cash',
+      100000,
+      loanId: 'loan-012',
+    ),
+  ]);
+
+  expect(r.totalIncome, 0);
+  expect(r.totalExpense, 0);
+  expect(r.loanCashIn, 0);
+  expect(r.loanCashOut, 0);
+  expect(r.accounts['cash'], 0);
+});
+
+ test('debt payment is loan cash out, not household expense', () {
+      final r = FinanceEngine.process([
+        tx(
+          'expense',
+          'cash',
+          25000,
+          loanId: 'loan-002',
+          loanTransactionRole: 'debt_payment',
+        ),
+      ]);
+
+      expect(r.totalExpense, 0);
+      expect(r.loanCashIn, 0);
+      expect(r.loanCashOut, 25000);
+      expect(r.accounts['cash'], -25000);
+    });
+
+test('ignores zero and negative transaction amounts', () {
+  final result = FinanceEngine.process([
+    tx('income', 'cash', 100000),
+    tx('income', 'cash', 0),
+    tx('expense', 'cash', -50000),
+  ], accountCodes: ['cash']);
+
+  expect(result.totalIncome, 100000);
+  expect(result.totalExpense, 0);
+  expect(result.accounts['cash'], 100000);
+});
+
+test('ignores invalid income and expense amounts', () {
+  final result = FinanceEngine.process([
+    tx('income', 'cash', 100000),
+    tx('income', 'cash', -20000),
+    tx('expense', 'cash', 0),
+    tx('expense', 'cash', -30000),
+  ], accountCodes: ['cash']);
+
+  expect(result.totalIncome, 100000);
+  expect(result.totalExpense, 0);
+  expect(result.accounts['cash'], 100000);
+});
+
+test('ignores non-finite transaction amounts', () {
+  final result = FinanceEngine.process([
+    tx('income', 'cash', 100000),
+    tx('income', 'cash', double.nan),
+    tx('expense', 'cash', double.infinity),
+  ], accountCodes: ['cash']);
+
+  expect(result.totalIncome, 100000);
+  expect(result.totalExpense, 0);
+  expect(result.accounts['cash'], 100000);
+});
+
+
+test('ignores unknown transaction type', () {
+  final r = FinanceEngine.process([
+    tx('deposit', 'cash', 50000),
+  ]);
+
+  expect(r.totalIncome, 0);
+  expect(r.totalExpense, 0);
+  expect(r.accounts['cash'], 0);
+  expect(r.totalAssets, 0);
+});
+
+
+test('unknown account transfer does not change known account balances', () {
+  final r = FinanceEngine.process([
+    tx('income', 'cash', 100000),
+    tx('transfer', 'paypal', -40000),
+  ], accountCodes: ['cash', 'cimb']);
+
+  expect(r.accounts['cash'], 100000);
+  expect(r.accounts['cimb'], 0);
+  expect(r.totalIncome, 100000);
+  expect(r.totalExpense, 0);
+  expect(r.totalAssets, 100000);
+  expect(r.difference, 0);
+});
+
   });
 
   group('FinanceEngine - Validasi Transaksi', () {
@@ -194,5 +416,61 @@ void main() {
         isTrue,
       );
     });
+    test('detects an unknown loan transaction role', () {
+      final issues = FinanceEngine.validateTransactions([
+        tx(
+          'income',
+          'cash',
+          100000,
+          loanId: 'loan-007',
+          loanTransactionRole: 'unknown_role',
+        ),
+      ]);
+
+      expect(
+        issues.any((issue) => issue.message.contains('tidak dikenal')),
+        isTrue,
+      );
+    });
+
+    test('detects a loan role without loanId', () {
+      final issues = FinanceEngine.validateTransactions([
+        tx('expense', 'cash', 100000, loanTransactionRole: 'debt_payment'),
+      ]);
+
+      expect(
+        issues.any((issue) => issue.message.contains('tidak memiliki loanId')),
+        isTrue,
+      );
+    });
+
+    test('detects a loan transaction without role', () {
+      final issues = FinanceEngine.validateTransactions([
+        tx('expense', 'cash', 100000, loanId: 'loan-008'),
+      ]);
+
+      expect(
+        issues.any((issue) => issue.message.contains('tidak memiliki role')),
+        isTrue,
+      );
+    });
+
+test('detects an incorrect transaction type for loan role', () {
+  final issues = FinanceEngine.validateTransactions([
+    tx(
+      'income',
+      'cash',
+      100000,
+      loanId: 'loan-009',
+      loanTransactionRole: 'debt_payment',
+    ),
+  ]);
+
+  expect(
+    issues.any((issue) => issue.message.contains('tidak sesuai dengan role')),
+    isTrue,
+  );
+});
+
   });
 }

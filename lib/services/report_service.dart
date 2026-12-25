@@ -1,5 +1,5 @@
 import 'package:supabase_flutter/supabase_flutter.dart';
-
+import 'package:finance_tracker_app/models/transaction_model.dart';
 import '../models/loan_budget_model.dart';
 import '../models/monthly_report_model.dart';
 import 'household_service.dart';
@@ -135,6 +135,7 @@ class ReportService {
             category_id,
             kategori,
             jumlah,
+            loan_id,
             loan_transaction_role
           ''')
           .eq('household_id', householdId)
@@ -151,9 +152,31 @@ class ReportService {
       for (final row in transactionRows) {
         final date = DateTime.parse(row['tanggal'].toString());
         final amount = _toDouble(row['jumlah']);
+
+        // Nominal pembalikan cicilan harus positif
+        if (amount <= 0) {
+          continue;
+        }
+
         final monthKey = _monthKey(date);
 
         final loanRole = row['loan_transaction_role']?.toString();
+        final loanId = row['loan_id']?.toString();
+
+        // Transaksi dengan role pinjaman wajib memiliki loanId.
+        if (loanRole != null && loanRole.trim().isNotEmpty) {
+          if (loanId == null || loanId.trim().isEmpty) {
+            continue;
+          }
+
+          if (!TransactionModel.validLoanTransactionRoles.contains(loanRole)) {
+            continue;
+          }
+          final expectedType = TransactionModel.loanRoleTransactionTypes[loanRole];
+          if (row['tipe']?.toString().trim().toLowerCase() != expectedType) {
+            continue;
+          }
+        }
 
         // Pembayaran cicilan utang dipisahkan dari kebutuhan.
         if (loanRole == 'debt_payment') {
@@ -165,6 +188,11 @@ class ReportService {
         // Pemberian piutang bukan pengeluaran kebutuhan.
         // Transaksi ini merupakan perpindahan aset menjadi piutang.
         if (loanRole == 'receivable_disbursement') {
+          continue;
+        }
+
+        // Pembalikan penerimaan piutang bukan pengeluaran kebutuhan.
+        if (loanRole == 'receivable_payment_reversal') {
           continue;
         }
 
@@ -213,7 +241,7 @@ class ReportService {
     while (true) {
       final reversalRows = await _db
           .from('transactions')
-          .select('tanggal, jumlah')
+          .select('tanggal, jumlah, loan_id')
           .eq('household_id', householdId)
           .eq('tipe', 'income')
           .eq('loan_transaction_role', 'debt_payment_reversal')
@@ -227,8 +255,20 @@ class ReportService {
       }
 
       for (final row in reversalRows) {
+        final loanId = row['loan_id']?.toString();
+
+        // Pembalikan cicilan wajib terhubung dengan pinjaman.
+        if (loanId == null || loanId.trim().isEmpty) {
+          continue;
+        }
+
         final date = DateTime.parse(row['tanggal'].toString());
         final amount = _toDouble(row['jumlah']);
+
+        // Nominal pembalikan cicilan harus positif
+        if (amount <= 0) {
+          continue;
+        }
         final monthKey = _monthKey(date);
 
         // Pembalikan mengurangi realisasi cicilan
@@ -313,7 +353,7 @@ class ReportService {
 
     // Sisa anggaran memperhitungkan realisasi kategori beranggaran
     // dan realisasi pembayaran cicilan.
-    final remainingBudget = totalBudget - budgetedActual - loanActual;
+    final remainingBudget = totalBudget - householdActual - loanActual;
 
     // =========================================================
     // 8. BENTUK TREN ENAM BULAN
@@ -395,11 +435,12 @@ class ReportService {
   static double _toDouble(dynamic value) {
     if (value == null) return 0;
 
-    if (value is num) {
-      return value.toDouble();
-    }
+    final double? result = value is num ? value.toDouble() : double.tryParse(value.toString());
 
-    return double.tryParse(value.toString()) ?? 0;
+    if (result == null || !result.isFinite) {
+      return 0;
+    }
+    return result;
   }
 }
 
