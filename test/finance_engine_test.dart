@@ -1,10 +1,17 @@
-
 import 'package:finance_tracker_app/engine/finance_engine.dart';
 import 'package:finance_tracker_app/models/transaction_model.dart';
 import 'package:flutter_test/flutter_test.dart';
 
-TransactionModel tx(String type, String account, double amount) {
+TransactionModel tx(
+  String type,
+  String account,
+  double amount, {
+  String? loanId,
+  String? loanTransactionRole,
+}) {
   return TransactionModel(
+    loanId: loanId,
+    loanTransactionRole: loanTransactionRole,
     id: 1,
     date: DateTime(2026, 1, 1),
     type: type,
@@ -72,6 +79,42 @@ void main() {
       final r = FinanceEngine.process([model]);
 
       expect(r.accounts['cash'], 25000);
+    });
+
+    test('debt disbursement is loan cash in, not household income', () {
+      final r = FinanceEngine.process([
+        tx(
+          'income',
+          'cash',
+          100000,
+          loanId: 'loan-test-001',
+          loanTransactionRole: 'debt_disbursement',
+        ),
+      ]);
+
+      expect(r.totalIncome, 0);
+      expect(r.loanCashIn, 100000);
+      expect(r.accounts['cash'], 100000);
+      expect(r.loanNetCashFlow, 100000);
+      expect(r.difference, 0);
+    });
+
+    test('debt disbursement is loan cash in, not household income', () {
+      final r = FinanceEngine.process([
+        tx(
+          'income',
+          'cash',
+          50000,
+          loanId: 'loan-001',
+          loanTransactionRole: 'debt_disbursement',
+        ),
+      ]);
+
+      expect(r.totalIncome, 0);
+      expect(r.loanCashIn, 50000);
+      expect(r.loanCashOut, 0);
+      expect(r.accounts['cash'], 50000);
+      
     });
   });
 

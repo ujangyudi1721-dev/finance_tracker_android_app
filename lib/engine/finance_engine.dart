@@ -1,4 +1,3 @@
-
 import '../config/account_config.dart';
 import '../models/transaction_model.dart';
 
@@ -7,10 +6,7 @@ class FinanceIssue {
   final String transactionId;
   final String message;
 
-  const FinanceIssue({
-    required this.transactionId,
-    required this.message,
-  });
+  const FinanceIssue({required this.transactionId, required this.message});
 
   @override
   String toString() {
@@ -45,8 +41,7 @@ class FinanceResult {
   double get totalAssets =>
       accounts.values.fold<double>(0, (sum, value) => sum + value);
 
-  double get difference =>
-      balance + loanNetCashFlow - totalAssets;
+  double get difference => balance + loanNetCashFlow - totalAssets;
 }
 
 /// Mesin utama perhitungan keuangan.
@@ -96,6 +91,17 @@ class FinanceEngine {
       final account = t.account.trim().toLowerCase();
 
       final isKnownAccount = knownAccounts.contains(account);
+      final isLoan = t.isLoanTransaction;
+
+    // Role pinjaman tidak boleh ada tanpa loanId.
+    if (!isLoan && t.hasLoanRole) {
+      continue;
+    }
+
+      // Transaksi yang terhubung dengan pinjaman wajib valid.
+      if (isLoan && !t.isValidLoanTransaction) {
+        continue;
+      }
 
       if (type == 'income') {
         // Pisahkan pendapatan biasa dan arus kas pinjaman.
@@ -191,8 +197,7 @@ class FinanceEngine {
       }
 
       // Income dan expense harus positif.
-      if ((type == 'income' || type == 'expense') &&
-          t.amount < 0) {
+      if ((type == 'income' || type == 'expense') && t.amount < 0) {
         issues.add(
           FinanceIssue(
             transactionId: transactionId,
@@ -211,16 +216,50 @@ class FinanceEngine {
         );
       }
 
-      // Validasi role transaksi pinjaman.
-      if (t.isLoanTransaction &&
-          (t.loanTransactionRole == null ||
-              t.loanTransactionRole!.trim().isEmpty)) {
+      // Role pinjaman tidak boleh ada tanpa loanId.
+      if (!t.isLoanTransaction && t.hasLoanRole) {
         issues.add(
           FinanceIssue(
             transactionId: transactionId,
-            message: 'Transaksi pinjaman tidak memiliki role.',
+            message:
+                'Transaksi memiliki role pinjaman "${t.loanTransactionRole}" tetapi tidak memiliki loanId.',
           ),
         );
+      }
+
+      // Validasi transaksi yang terhubung dengan pinjaman.
+      if (t.isLoanTransaction) {
+        // Memeriksa role kosong.
+        if (t.loanTransactionRole == null || t.loanTransactionRole!.trim().isEmpty) {
+          issues.add(
+            FinanceIssue(
+              transactionId: transactionId,
+              message: 'Transaksi Pinjaman tidak memiliki role.',
+            ),
+          );
+        }
+
+        // Memeriksa role yang tidak dikenal.
+        else if (!t.hasValidLoanRole) {
+          issues.add(
+            FinanceIssue(
+              transactionId: transactionId,
+              message: 'Role transaksi pinjaman "${t.loanTransactionRole}" tidak dikenal.',
+            ),
+          );
+        }
+
+        // memeriksa kesesuaian tipe transaksi dengan role.
+        else if (!t.hasValidLoanTransactionType) {
+          issues.add(
+            FinanceIssue(
+              transactionId: transactionId,
+              message:
+                  'Tipe transaksi "$type" tidak sesuai dengan role "${t.loanTransactionRole}".'
+                  'seharusnya "${t.expectedLoanTransactionType}".',
+            ),
+          );
+        }
       }
     }
 

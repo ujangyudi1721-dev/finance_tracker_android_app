@@ -1,4 +1,3 @@
-
 class TransactionModel {
   final dynamic id;
   final DateTime date;
@@ -35,7 +34,44 @@ class TransactionModel {
   });
 
   /// Menandai transaksi yang merupakan bagian dari arus kas pinjaman.
+  static const Set<String> validLoanTransactionRoles = {
+    'debt_disbursement',
+    'debt_payment',
+    'debt_payment_reversal',
+    'receivable_disbursement',
+    'receivable_payment',
+    'receivable_payment_reversal',
+  };
+
+  /// Menentukan tipe transaksi yang benar untuk setiap role pinjaman.
+  static const Map<String, String> loanRoleTransactionTypes = {
+    'debt_disbursement': 'income',
+    'debt_payment': 'expense',
+    'debt_payment_reversal': 'income',
+    'receivable_disbursement': 'expense',
+    'receivable_payment': 'income',
+    'receivable_payment_reversal': 'expense',
+  };
   bool get isLoanTransaction => loanId != null;
+
+  // Memeriksa apakah transaksi memiliki role pinjaman.
+  bool get hasLoanRole =>
+      loanTransactionRole != null && loanTransactionRole!.trim().isNotEmpty;
+
+  // Pemeriksaan apakah role transaksi termasuk role pinjaman yang dikenal.
+  bool get hasValidLoanRole =>
+      validLoanTransactionRoles.contains(loanTransactionRole);
+
+  // Mengambil tipe transaksi yang seharusnya berdasarkan role.
+  String? get expectedLoanTransactionType =>
+      loanRoleTransactionTypes[loanTransactionRole];
+
+  //  Memeriksa kesesuaian tipe transaksi dengan role.
+  bool get hasValidLoanTransactionType => expectedLoanTransactionType == type.trim().toLowerCase();
+
+  //Pemeriksaan apakah transaksi benar-benar transaksi pinjaman yang valid.
+  bool get isValidLoanTransaction =>
+      loanId != null && hasValidLoanRole && hasValidLoanTransactionType;
 
   factory TransactionModel.fromMap(Map<String, dynamic> map) {
     // Membaca nama kategori dari relasi tabel master.
@@ -44,13 +80,11 @@ class TransactionModel {
     String masterCategoryName = '';
 
     if (categoryRelation is Map) {
-      masterCategoryName =
-          (categoryRelation['nama'] as String? ?? '').trim();
+      masterCategoryName = (categoryRelation['nama'] as String? ?? '').trim();
     }
 
     // Fallback untuk data yang belum mengambil relasi kategori.
-    final storedCategory =
-        (map['kategori'] as String? ?? '').trim();
+    final storedCategory = (map['kategori'] as String? ?? '').trim();
 
     return TransactionModel(
       id: map['id'],
@@ -64,8 +98,7 @@ class TransactionModel {
       account: (map['akun'] as String? ?? '').trim().toLowerCase(),
       note: map['keterangan'] as String? ?? '',
       loanId: map['loan_id']?.toString(),
-      loanTransactionRole:
-          map['loan_transaction_role']?.toString(),
+      loanTransactionRole: map['loan_transaction_role']?.toString(),
 
       // Identitas pembuat transaksi.
       createdBy: map['created_by']?.toString(),
@@ -75,14 +108,14 @@ class TransactionModel {
   }
 
   Map<String, dynamic> toMap() => {
-        'tanggal': date.toIso8601String().split('T').first,
-        'tipe': type,
-        'kategori': category,
-        'category_id': categoryId,
-        'jumlah': amount,
-        'akun': account,
-        'keterangan': note,
-        'loan_id': loanId,
-        'loan_transaction_role': loanTransactionRole,
-      };
+    'tanggal': date.toIso8601String().split('T').first,
+    'tipe': type,
+    'kategori': category,
+    'category_id': categoryId,
+    'jumlah': amount,
+    'akun': account,
+    'keterangan': note,
+    'loan_id': loanId,
+    'loan_transaction_role': loanTransactionRole,
+  };
 }
