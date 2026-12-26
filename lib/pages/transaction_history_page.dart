@@ -124,7 +124,19 @@ class _TransactionHistoryPageState
     double transfer = 0;
 
     for (final transaction in transactions) {
-      switch (transaction.type) {
+      // Transaksi pinjaman tidak masuk ringkasan biasa.
+      if (transaction.isLoanTransaction || transaction.hasLoanRole) {
+        continue;
+      }
+
+      final type = transaction.type.trim().toLowerCase();
+
+      // Nominal income dan expense harus positif dan finite.
+      if (type != 'transfer' &&
+          (!transaction.amount.isFinite || transaction.amount <= 0)) {
+        continue;
+      }
+      switch (type) {
         case 'income':
           income += transaction.amount;
           break;
@@ -224,6 +236,7 @@ class _TransactionHistoryPageState
 
     final income = totals['income'] ?? 0;
     final expense = totals['expense'] ?? 0;
+    final transfer = totals['transfer'] ?? 0;
 
     return Card(
       child: Padding(
@@ -248,6 +261,20 @@ class _TransactionHistoryPageState
                 ),
               ],
             ),
+
+            const Divider(height: 24),
+            Row(
+              children: [
+                Expanded(
+                  child: _summaryItem(
+                    'Total Transfer',
+                    transfer,
+                    Colors.blue,
+                  ),
+                ),
+              ],
+            ),
+            
             const Divider(height: 24),
             Row(
               children: [

@@ -204,6 +204,11 @@ class _DashboardPageState extends State<DashboardPage> {
         continue;
       }
 
+    // Nominal pendapatan dan pengeluaran harus positif finite.
+      if (!transaction.amount.isFinite || transaction.amount <= 0) {
+        continue;
+      }
+
       if (transaction.type == 'income') {
         income += transaction.amount;
       } else if (transaction.type == 'expense') {
@@ -247,6 +252,12 @@ class _DashboardPageState extends State<DashboardPage> {
       if (transaction.isLoanTransaction || transaction.hasLoanRole) {
         continue;
       }
+
+      // Nominal pengeluaran harus positif dan finite.
+      if (!transaction.amount.isFinite || transaction.amount <= 0) {
+        continue;
+      }
+      
       final category = transaction.category.trim().isEmpty
           ? 'Tanpa Kategori'
           : transaction.category.trim();
