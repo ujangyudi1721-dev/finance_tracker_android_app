@@ -1,4 +1,3 @@
-
 import 'package:flutter/material.dart';
 import 'package:intl/intl.dart';
 
@@ -20,14 +19,16 @@ class TransactionHistoryPage extends StatefulWidget {
   });
 
   @override
-  State<TransactionHistoryPage> createState() =>
-      _TransactionHistoryPageState();
+  State<TransactionHistoryPage> createState() => _TransactionHistoryPageState();
 }
 
-class _TransactionHistoryPageState
-    extends State<TransactionHistoryPage> {
+class _TransactionHistoryPageState extends State<TransactionHistoryPage> {
   late int _selectedMonth;
   late int _selectedYear;
+
+  // Filter rentang tanggal.
+  DateTime? _startDate;
+  DateTime? _endDate;
 
   late Future<List<TransactionModel>> _future;
 
@@ -37,10 +38,7 @@ class _TransactionHistoryPageState
     decimalDigits: 0,
   );
 
-  final DateFormat _dateFormat = DateFormat(
-    'dd MMM yyyy',
-    'id_ID',
-  );
+  final DateFormat _dateFormat = DateFormat('dd MMM yyyy', 'id_ID');
 
   final List<String> _months = [
     'Januari',
@@ -89,6 +87,50 @@ class _TransactionHistoryPageState
     }
   }
 
+  // Memilih tanggal mulai.
+  Future<void> _selectStartDate() async {
+    final selected = await showDatePicker(
+      context: context,
+      initialDate: _startDate ?? DateTime.now(),
+      firstDate: DateTime(2000),
+      lastDate: DateTime(2100),
+    );
+
+    if (selected == null) return;
+
+    setState(() {
+      _startDate = selected;
+
+      // Jika tanggal akhir lebih awal,
+      // Sesuaikan dengan tanggal mulai.
+      if (_endDate != null && _endDate!.isBefore(_startDate!)) {
+        _endDate = _startDate;
+      }
+    });
+  }
+
+  // Memilih tanggal akhir.
+  Future<void> _selectEndDate() async {
+    final firstAllowedDate = _startDate ?? DateTime(2000);
+
+    final initialDate = _endDate != null && !_endDate!.isBefore(firstAllowedDate)
+        ? _endDate!
+        : firstAllowedDate;
+
+    final selected = await showDatePicker(
+      context: context,
+      initialDate: initialDate,
+      firstDate: firstAllowedDate,
+      lastDate: DateTime(2100),
+    );
+
+    if (selected == null) return;
+
+    setState(() {
+      _endDate = selected;
+    });
+  }
+
   /// Memfilter transaksi berdasarkan periode,
   /// kategori, dan jenis transaksi.
   List<TransactionModel> _filterTransactions(
@@ -96,29 +138,39 @@ class _TransactionHistoryPageState
   ) {
     final result = transactions.where((transaction) {
       final matchesPeriod =
-          transaction.date.year == _selectedYear &&
-          transaction.date.month == _selectedMonth;
+          _startDate == null && _endDate == null 
+            ? transaction.date.year == _selectedYear && 
+                transaction.date.month == _selectedMonth
+               : (_startDate == null || 
+                !transaction.date.isBefore(_startDate!)) && 
+                  (_endDate == null ||
+                      transaction.date.isBefore(
+                        _endDate!.add(const Duration(days: 1)),
+                        ));
 
-      final matchesCategory = widget.category == null ||
-          transaction.category.toLowerCase() ==
-              widget.category!.toLowerCase();
+      final transactionCategory = transaction.category.trim().toLowerCase();
 
-      final matchesType = widget.type == null ||
-          transaction.type.toLowerCase() ==
-              widget.type!.toLowerCase();
+      final selectedCategory = widget.category?.trim().toLowerCase();
+
+      final transactionType = transaction.type.trim().toLowerCase();
+
+      final selectedType = widget.type?.trim().toLowerCase();
+
+      final matchesCategory =
+          selectedCategory == null || transactionCategory == selectedCategory;
+
+      final matchesType =
+          selectedType == null || transactionType == selectedType;
 
       return matchesPeriod && matchesCategory && matchesType;
     }).toList();
 
     result.sort((a, b) => b.date.compareTo(a.date));
-
     return result;
   }
 
   /// Menghitung total berdasarkan jenis transaksi.
-  Map<String, double> _calculateTotals(
-    List<TransactionModel> transactions,
-  ) {
+  Map<String, double> _calculateTotals(List<TransactionModel> transactions) {
     double income = 0;
     double expense = 0;
     double transfer = 0;
@@ -149,11 +201,7 @@ class _TransactionHistoryPageState
       }
     }
 
-    return {
-      'income': income,
-      'expense': expense,
-      'transfer': transfer,
-    };
+    return {'income': income, 'expense': expense, 'transfer': transfer};
   }
 
   /// Filter periode.
@@ -161,20 +209,13 @@ class _TransactionHistoryPageState
     final currentYear = DateTime.now().year;
 
     final years = <int>{
-      for (int year = currentYear - 5;
-          year <= currentYear + 1;
-          year++)
-        year,
+      for (int year = currentYear - 5; year <= currentYear + 1; year++) year,
       _selectedYear,
-    }.toList()
-      ..sort((a, b) => b.compareTo(a));
+    }.toList()..sort((a, b) => b.compareTo(a));
 
     return Card(
       child: Padding(
-        padding: const EdgeInsets.symmetric(
-          horizontal: 12,
-          vertical: 8,
-        ),
+        padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
         child: Row(
           children: [
             const Icon(Icons.calendar_month),
@@ -182,9 +223,7 @@ class _TransactionHistoryPageState
             const Expanded(
               child: Text(
                 'Periode',
-                style: TextStyle(
-                  fontWeight: FontWeight.bold,
-                ),
+                style: TextStyle(fontWeight: FontWeight.bold),
               ),
             ),
             DropdownButton<int>(
@@ -228,10 +267,69 @@ class _TransactionHistoryPageState
     );
   }
 
+/// Filter rentang tanggal.
+Widget _buildDateRangeFilter() {
+  return Card(
+    child: Padding(
+      padding: const EdgeInsets.all(12),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          const Text(
+            'Filter Rentang Tanggal',
+            style: TextStyle(
+              fontWeight: FontWeight.bold,
+            ),
+          ),
+          const SizedBox(height: 12),
+
+          // Tombol tanggal mulai.
+          OutlinedButton.icon(
+            onPressed: _selectStartDate,
+            icon: const Icon(Icons.calendar_today),
+            label: Text(
+              _startDate == null
+                  ? 'Tanggal Mulai'
+                  : _dateFormat.format(_startDate!),
+            ),
+          ),
+
+          // Tombol tanggal akhir.
+          OutlinedButton.icon(
+            onPressed: _selectEndDate,
+            icon: const Icon(Icons.event),
+            label: Text(
+              _endDate == null
+                  ? 'Tanggal Akhir'
+                  : _dateFormat.format(_endDate!),
+            ),
+          ),
+
+          const SizedBox(height: 8),
+          // Tombol reset filter.
+          if (_startDate != null || _endDate != null)
+            Align(
+              alignment: Alignment.centerRight,
+              child: TextButton.icon(
+                onPressed: () {
+                  setState(() {
+                    _startDate = null;
+                    _endDate = null;
+                  });
+                },
+                icon: const Icon(Icons.refresh),
+                label: const Text('Reset Filter'),
+              ),
+            ),
+        ],
+
+      ),
+    ),
+  );
+}
+
   /// Ringkasan transaksi.
-  Widget _buildSummary(
-    List<TransactionModel> transactions,
-  ) {
+  Widget _buildSummary(List<TransactionModel> transactions) {
     final totals = _calculateTotals(transactions);
 
     final income = totals['income'] ?? 0;
@@ -246,18 +344,10 @@ class _TransactionHistoryPageState
             Row(
               children: [
                 Expanded(
-                  child: _summaryItem(
-                    'Pemasukan',
-                    income,
-                    Colors.green,
-                  ),
+                  child: _summaryItem('Pemasukan', income, Colors.green),
                 ),
                 Expanded(
-                  child: _summaryItem(
-                    'Pengeluaran',
-                    expense,
-                    Colors.red,
-                  ),
+                  child: _summaryItem('Pengeluaran', expense, Colors.red),
                 ),
               ],
             ),
@@ -266,21 +356,15 @@ class _TransactionHistoryPageState
             Row(
               children: [
                 Expanded(
-                  child: _summaryItem(
-                    'Total Transfer',
-                    transfer,
-                    Colors.blue,
-                  ),
+                  child: _summaryItem('Total Transfer', transfer, Colors.blue),
                 ),
               ],
             ),
-            
+
             const Divider(height: 24),
             Row(
               children: [
-                const Expanded(
-                  child: Text('Jumlah transaksi'),
-                ),
+                const Expanded(child: Text('Jumlah transaksi')),
                 Text(
                   transactions.length.toString(),
                   style: const TextStyle(
@@ -296,21 +380,11 @@ class _TransactionHistoryPageState
     );
   }
 
-  Widget _summaryItem(
-    String title,
-    double amount,
-    Color color,
-  ) {
+  Widget _summaryItem(String title, double amount, Color color) {
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
-        Text(
-          title,
-          style: TextStyle(
-            color: color,
-            fontSize: 12,
-          ),
-        ),
+        Text(title, style: TextStyle(color: color, fontSize: 12)),
         const SizedBox(height: 5),
         FittedBox(
           fit: BoxFit.scaleDown,
@@ -337,9 +411,7 @@ class _TransactionHistoryPageState
   }
 
   /// Tampilan satu transaksi.
-  Widget _buildTransactionTile(
-    TransactionModel transaction,
-  ) {
+  Widget _buildTransactionTile(TransactionModel transaction) {
     final isIncome = transaction.type == 'income';
     final isExpense = transaction.type == 'expense';
     final isTransfer = transaction.type == 'transfer';
@@ -347,42 +419,41 @@ class _TransactionHistoryPageState
     final color = isIncome
         ? Colors.green
         : isExpense
-            ? Colors.red
-            : Colors.blue;
+        ? Colors.red
+        : Colors.blue;
 
     final icon = isIncome
         ? Icons.arrow_downward
         : isExpense
-            ? Icons.arrow_upward
-            : Icons.swap_horiz;
+        ? Icons.arrow_upward
+        : Icons.swap_horiz;
 
     final typeLabel = isIncome
         ? 'Pemasukan'
         : isExpense
-            ? 'Pengeluaran'
-            : isTransfer
-                ? 'Transfer'
-                : transaction.type;
+        ? 'Pengeluaran'
+        : isTransfer
+        ? 'Transfer'
+        : transaction.type;
 
     final title = transaction.note.trim().isNotEmpty
         ? transaction.note
         : transaction.category.isNotEmpty
-            ? transaction.category
-            : 'Transaksi';
+        ? transaction.category
+        : 'Transaksi';
 
     final prefix = isIncome
         ? '+ '
         : isExpense
-            ? '- '
-            : '';
+        ? '- '
+        : '';
 
     // Format nama peran Owner / Member.
     final creatorRole = transaction.creatorRole?.trim();
 
-    final roleLabel = creatorRole != null &&
-            creatorRole.isNotEmpty
+    final roleLabel = creatorRole != null && creatorRole.isNotEmpty
         ? ' (${creatorRole[0].toUpperCase()}'
-            '${creatorRole.substring(1).toLowerCase()})'
+              '${creatorRole.substring(1).toLowerCase()})'
         : '';
 
     final creatorName = transaction.creatorName?.trim();
@@ -392,22 +463,13 @@ class _TransactionHistoryPageState
       child: ListTile(
         leading: CircleAvatar(
           backgroundColor: color.withValues(alpha: 0.12),
-          child: Icon(
-            icon,
-            color: color,
-          ),
+          child: Icon(icon, color: color),
         ),
-        title: Text(
-          title,
-          maxLines: 1,
-          overflow: TextOverflow.ellipsis,
-        ),
+        title: Text(title, maxLines: 1, overflow: TextOverflow.ellipsis),
         subtitle: Column(
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
-            Text(
-              '$typeLabel • ${_dateFormat.format(transaction.date)}',
-            ),
+            Text('$typeLabel • ${_dateFormat.format(transaction.date)}'),
             if (transaction.category.isNotEmpty)
               Text(
                 'Kategori: ${transaction.category}',
@@ -457,26 +519,20 @@ class _TransactionHistoryPageState
   }
 
   /// Isi halaman riwayat transaksi.
-  Widget _buildContent(
-    List<TransactionModel> allTransactions,
-  ) {
-    final transactions = _filterTransactions(
-      allTransactions,
-    );
+  Widget _buildContent(List<TransactionModel> allTransactions) {
+    final transactions = _filterTransactions(allTransactions);
 
     return ListView(
       padding: const EdgeInsets.all(12),
       children: [
         _buildPeriodFilter(),
+        _buildDateRangeFilter(),
 
         if (widget.category != null)
           Padding(
             padding: const EdgeInsets.symmetric(vertical: 8),
             child: Chip(
-              avatar: const Icon(
-                Icons.category,
-                size: 18,
-              ),
+              avatar: const Icon(Icons.category, size: 18),
               label: Text(widget.category!),
               onDeleted: () {
                 Navigator.pop(context);
@@ -498,10 +554,7 @@ class _TransactionHistoryPageState
             ),
             Text(
               '${transactions.length} transaksi',
-              style: const TextStyle(
-                color: Colors.grey,
-                fontSize: 12,
-              ),
+              style: const TextStyle(color: Colors.grey, fontSize: 12),
             ),
           ],
         ),
@@ -514,11 +567,7 @@ class _TransactionHistoryPageState
               padding: EdgeInsets.all(24),
               child: Column(
                 children: [
-                  Icon(
-                    Icons.receipt_long,
-                    size: 42,
-                    color: Colors.grey,
-                  ),
+                  Icon(Icons.receipt_long, size: 42, color: Colors.grey),
                   SizedBox(height: 12),
                   Text(
                     'Belum ada transaksi pada periode ini.',
@@ -538,41 +587,28 @@ class _TransactionHistoryPageState
   @override
   Widget build(BuildContext context) {
     return Scaffold(
-      appBar: AppBar(
-        title: Text(_pageTitle()),
-      ),
+      appBar: AppBar(title: Text(_pageTitle())),
       body: RefreshIndicator(
         onRefresh: _refresh,
         child: FutureBuilder<List<TransactionModel>>(
           future: _future,
           builder: (context, snapshot) {
-            if (snapshot.connectionState ==
-                ConnectionState.waiting) {
-              return const Center(
-                child: CircularProgressIndicator(),
-              );
+            if (snapshot.connectionState == ConnectionState.waiting) {
+              return const Center(child: CircularProgressIndicator());
             }
 
             if (snapshot.hasError) {
               return ListView(
                 padding: const EdgeInsets.all(24),
                 children: [
-                  const Icon(
-                    Icons.error_outline,
-                    color: Colors.red,
-                    size: 42,
-                  ),
+                  const Icon(Icons.error_outline, color: Colors.red, size: 42),
                   const SizedBox(height: 12),
                   Text(
                     'Gagal mengambil transaksi:\n${snapshot.error}',
-                    style: const TextStyle(
-                      color: Colors.red,
-                    ),
+                    style: const TextStyle(color: Colors.red),
                   ),
                   const SizedBox(height: 12),
-                  const Text(
-                    'Tarik ke bawah untuk mencoba lagi.',
-                  ),
+                  const Text('Tarik ke bawah untuk mencoba lagi.'),
                 ],
               );
             }
